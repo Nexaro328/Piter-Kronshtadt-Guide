@@ -8,6 +8,7 @@ import android.location.Location
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,11 +20,14 @@ import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import org.maplibre.android.MapLibre
 import ru.piterkronstadt.guide.location.DeviceLocation
+import ru.piterkronstadt.guide.ui.GuideMapView
 import ru.piterkronstadt.guide.ui.GuideScreen
 import ru.piterkronstadt.guide.ui.LocationState
 
 class MainActivity : ComponentActivity() {
+    private lateinit var mapView: GuideMapView
     private val deviceLocation by lazy { DeviceLocation(this) }
     private var locationState by mutableStateOf<LocationState>(LocationState.Idle)
     private var locationJob: Job? = null
@@ -36,9 +40,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val barStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+        MapLibre.getInstance(this)
+        mapView = GuideMapView(this).apply {
+            onCreate(savedInstanceState?.getBundle("guide-map"))
+            initialize()
+        }
         setContent {
             GuideScreen(
+                mapView = mapView,
                 locationState = locationState,
                 onLocate = ::requestLocation,
                 onOpenAppSettings = {
@@ -49,10 +60,44 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        mapView.onStart()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        mapView.onResume()
+    }
+
+    override fun onPause() {
+        mapView.onPause()
+        super.onPause()
+    }
+
     override fun onStop() {
+        mapView.onStop()
         super.onStop()
         locationJob?.cancel()
         if (locationState == LocationState.Loading) locationState = LocationState.Idle
+    }
+
+    override fun onDestroy() {
+        mapView.release()
+        super.onDestroy()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val mapState = Bundle()
+        mapView.onSaveInstanceState(mapState)
+        outState.putBundle("guide-map", mapState)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        mapView.onLowMemory()
     }
 
     private fun requestLocation() {

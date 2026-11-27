@@ -1,0 +1,252 @@
+package ru.piterkronstadt.guide.ui
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.RectF
+import androidx.core.view.doOnLayout
+import kotlin.math.roundToInt
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property.LINE_CAP_ROUND
+import org.maplibre.android.style.layers.Property.LINE_JOIN_ROUND
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
+import ru.piterkronstadt.guide.data.MapPoint
+import ru.piterkronstadt.guide.data.guidePlaces
+
+internal enum class MapStatus { Loading, Ready, Unavailable }
+
+internal data class MapContent(
+    val destinationId: String,
+    val start: MapPoint?,
+    val device: MapPoint?,
+    val route: List<MapPoint>,
+    val pickingStart: Boolean,
+)
+
+internal sealed interface MapCamera {
+    data class Focus(val point: MapPoint, val zoom: Double, val action: Int = 0) : MapCamera
+    data class Fit(val points: List<MapPoint>, val action: Int) : MapCamera
+}
+
+internal class GuideMapView(context: Context) : MapView(
+    context,
+    MapLibreMapOptions.createFromAttributes(context)
+        .textureMode(true)
+        .attributionEnabled(false)
+        .logoEnabled(false),
+) {
+    var onPlaceSelected: (String) -> Unit = {}
+    var onStartSelected: (MapPoint) -> Unit = {}
+    var onMapStatus: (MapStatus) -> Unit = {}
+    var status = MapStatus.Loading
+        private set
+
+    private fun reportStatus(newStatus: MapStatus) {
+        status = newStatus
+        onMapStatus(newStatus)
+    }
+
+    private var map: MapLibreMap? = null
+    private var currentStyle: Style? = null
+    private var content: MapContent? = null
+    private var camera: MapCamera? = null
+    private var cameraApplied = false
+    private var styleAttempt = 0
+
+    fun initialize() {
+        addOnDidFailLoadingMapListener {
+            val active = map ?: return@addOnDidFailLoadingMapListener
+            if (currentStyle == null && status == MapStatus.Loading) showFallback(active)
+        }
+        getMapAsync { active ->
+            map = active
+            active.uiSettings.isRotateGesturesEnabled = false
+            active.uiSettings.isTiltGesturesEnabled = false
+            active.setMaxZoomPreference(19.0)
+            active.addOnMapClickListener { position -> onTap(active, position) }
+            active.addOnMapLongClickListener { position ->
+                onStartSelected(MapPoint(position.latitude, position.longitude))
+                true
+            }
+            reload()
+            applyCamera()
+        }
+    }
+
+    fun zoomBy(delta: Double) {
+        val active = map ?: return
+        val zoom = (active.cameraPosition.zoom + delta).coerceIn(0.0, 19.0)
+        active.animateCamera(CameraUpdateFactory.zoomTo(zoom), 250)
+    }
+
+    fun reload() {
+        val active = map ?: return
+        val attempt = ++styleAttempt
+        currentStyle = null
+        reportStatus(MapStatus.Loading)
+        active.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty")) { style ->
+            if (attempt == styleAttempt) {
+                installLayers(style)
+                reportStatus(MapStatus.Ready)
+            }
+        }
+        postDelayed({
+            if (attempt == styleAttempt && currentStyle == null) showFallback(active)
+        }, 15_000)
+    }
+
+    private fun showFallback(active: MapLibreMap) {
+        if (status != MapStatus.Loading) return
+        val attempt = ++styleAttempt
+        reportStatus(MapStatus.Unavailable)
+        active.setStyle(Style.Builder().fromJson(FALLBACK_STYLE)) { style ->
+            if (attempt == styleAttempt) installLayers(style)
+        }
+    }
+
+    fun update(content: MapContent, camera: MapCamera) {
+        if (this.content != content) {
+            this.content = content
+            renderContent()
+        }
+        if (this.camera != camera) {
+            this.camera = camera
+            applyCamera()
+        }
+    }
+
+    private fun applyCamera() {
+        val active = map ?: return
+        doOnLayout {
+            if (active !== map) return@doOnLayout
+            when (val target = camera) {
+                is MapCamera.Focus -> {
+                    val update = CameraUpdateFactory.newLatLngZoom(target.point.toLatLng(), target.zoom)
+                    if (cameraApplied) active.animateCamera(update, 450) else active.moveCamera(update)
+                    cameraApplied = true
+                }
+                is MapCamera.Fit -> {
+                    val bounds = LatLngBounds.Builder().includes(target.points.map(MapPoint::toLatLng)).build()
+                    val padding = (minOf(width, height) * 0.23f).roundToInt()
+                    active.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, padding), 550)
+                    cameraApplied = true
+                }
+                null -> Unit
+            }
+        }
+    }
+
+    private fun onTap(active: MapLibreMap, position: LatLng): Boolean {
+        if (content?.pickingStart == true) {
+            onStartSelected(MapPoint(position.latitude, position.longitude))
+            return true
+        }
+
+        val pixel = active.projection.toScreenLocation(position)
+        val touchRadius = 18 * resources.displayMetrics.density
+        val target = RectF(pixel.x - touchRadius, pixel.y - touchRadius, pixel.x + touchRadius, pixel.y + touchRadius)
+        val feature = active.queryRenderedFeatures(target, SELECTED_LAYER, PLACES_LAYER).firstOrNull()
+        val id = feature?.getStringProperty("id") ?: return false
+        onPlaceSelected(id)
+        return true
+    }
+
+    private fun installLayers(style: Style) {
+        style.addSource(GeoJsonSource(ROUTE_SOURCE))
+        style.addSource(GeoJsonSource(GUIDE_POINTS))
+        style.addSource(GeoJsonSource(SELECTED_SOURCE))
+        style.addSource(GeoJsonSource(START_SOURCE))
+        style.addSource(GeoJsonSource(DEVICE_SOURCE))
+
+        style.addLayer(routeLayer("route-outline", Color.WHITE, 9f))
+        style.addLayer(routeLayer("route-line", Color.rgb(57, 86, 214), 5.5f))
+        style.addLayer(dotLayer(PLACES_LAYER, GUIDE_POINTS, Color.rgb(150, 69, 39), 12f))
+        style.addLayer(markerCenter("guide-place-centers", GUIDE_POINTS))
+        style.addLayer(dotLayer(SELECTED_LAYER, SELECTED_SOURCE, Color.rgb(42, 68, 183), 15f))
+        style.addLayer(markerCenter("guide-destination-center", SELECTED_SOURCE))
+        style.addLayer(dotLayer("route-start", START_SOURCE, Color.rgb(16, 125, 94), 7f))
+        style.addLayer(dotLayer("device-position", DEVICE_SOURCE, Color.rgb(26, 114, 230), 7f))
+        currentStyle = style
+        renderContent()
+    }
+
+    private fun renderContent() {
+        val state = content ?: return
+        val style = currentStyle ?: return
+        val selected = guidePlaces.first { it.id == state.destinationId }
+        val pins = guidePlaces.filterNot { it.id == selected.id }.map { place ->
+            Feature.fromGeometry(place.point.toGeoPoint()).apply {
+                addStringProperty("id", place.id)
+            }
+        }
+        val destination = Feature.fromGeometry(selected.point.toGeoPoint()).apply {
+            addStringProperty("id", selected.id)
+        }
+        val route = if (state.route.size >= 2) {
+            listOf(Feature.fromGeometry(LineString.fromLngLats(state.route.map(MapPoint::toGeoPoint))))
+        } else {
+            emptyList()
+        }
+        style.setFeatures(ROUTE_SOURCE, route)
+        style.setFeatures(GUIDE_POINTS, pins)
+        style.setFeatures(SELECTED_SOURCE, listOf(destination))
+        style.setFeatures(START_SOURCE, listOfNotNull(state.start?.let { Feature.fromGeometry(it.toGeoPoint()) }))
+        style.setFeatures(DEVICE_SOURCE, listOfNotNull(state.device?.let { Feature.fromGeometry(it.toGeoPoint()) }))
+    }
+
+    private fun Style.setFeatures(id: String, features: List<Feature>) {
+        getSourceAs<GeoJsonSource>(id)?.setGeoJson(FeatureCollection.fromFeatures(features))
+    }
+
+    private fun routeLayer(id: String, color: Int, width: Float) = LineLayer(id, ROUTE_SOURCE).withProperties(
+        PropertyFactory.lineColor(color),
+        PropertyFactory.lineWidth(width),
+        PropertyFactory.lineCap(LINE_CAP_ROUND),
+        PropertyFactory.lineJoin(LINE_JOIN_ROUND),
+    )
+
+    private fun dotLayer(id: String, source: String, color: Int, radius: Float) = CircleLayer(id, source).withProperties(
+        PropertyFactory.circleRadius(radius),
+        PropertyFactory.circleColor(color),
+        PropertyFactory.circleStrokeColor(Color.WHITE),
+        PropertyFactory.circleStrokeWidth(2.5f),
+    )
+
+    private fun markerCenter(id: String, source: String) = CircleLayer(id, source).withProperties(
+        PropertyFactory.circleRadius(4f),
+        PropertyFactory.circleColor(Color.WHITE),
+    )
+    fun release() {
+        map = null
+        currentStyle = null
+        styleAttempt = 0
+        onDestroy()
+    }
+
+    private companion object {
+        const val GUIDE_POINTS = "guide-points"
+        const val SELECTED_SOURCE = "guide-destination"
+        const val ROUTE_SOURCE = "guide-route"
+        const val START_SOURCE = "guide-start"
+        const val DEVICE_SOURCE = "guide-device"
+        const val PLACES_LAYER = "guide-place-pins"
+        const val SELECTED_LAYER = "guide-destination-pin"
+        const val FALLBACK_STYLE =
+            """{"version":8,"sources":{},"layers":[{"id":"background","type":"background","paint":{"background-color":"#e5ebf4"}}]}"""
+    }
+}
+
+private fun MapPoint.toLatLng() = LatLng(latitude, longitude)
+private fun MapPoint.toGeoPoint() = Point.fromLngLat(longitude, latitude)
