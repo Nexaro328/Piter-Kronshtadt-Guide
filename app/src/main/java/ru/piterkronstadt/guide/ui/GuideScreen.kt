@@ -21,11 +21,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,8 +57,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import java.util.Collections
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -112,8 +117,10 @@ internal fun GuideScreen(
     onOpenAppSettings: () -> Unit,
     onOpenLocationSettings: () -> Unit,
 ) {
-    var destinationId by rememberSaveable { mutableStateOf(guidePlaces.first().id) }
+    var selectedPlaceId by rememberSaveable { mutableStateOf(guidePlaces.first().id) }
     var mode by rememberSaveable { mutableStateOf(TravelMode.WALKING) }
+    var petersburgStops by rememberSaveable { mutableStateOf(ArrayList(cityTour(GuideArea.PETERSBURG))) }
+    var kronstadtStops by rememberSaveable { mutableStateOf(ArrayList(cityTour(GuideArea.KRONSTADT))) }
     var useDeviceStart by remember { mutableStateOf(true) }
     var waitingForLocation by remember { mutableStateOf(false) }
     var startOverride by remember { mutableStateOf<RouteStart?>(null) }
@@ -122,16 +129,20 @@ internal fun GuideScreen(
     var job by remember { mutableStateOf<Job?>(null) }
     var cameraRevision by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
-    val place = guidePlaces.firstOrNull { it.id == destinationId } ?: guidePlaces.first()
+    val place = guidePlaces.firstOrNull { it.id == selectedPlaceId } ?: guidePlaces.first()
     val area = place.area
     val areaPlaces = guidePlaces.filter { it.area == area }
     val device = locationState as? LocationState.Found
     val start = if (useDeviceStart) {
         device?.let { RouteStart("Моё местоположение", it.point) }
     } else {
-        startOverride ?: areaPlaces.firstOrNull { it.id != place.id }?.asStart()
+        startOverride
     }
     val readyRoute = route as? RouteState.Ready
+    val originPoint = readyRoute?.origin ?: start?.point
+    val stopIds = if (area == GuideArea.PETERSBURG) petersburgStops else kronstadtStops
+    val itinerary = stopIds.mapNotNull { id -> areaPlaces.firstOrNull { it.id == id } }
+    val stops = itinerary.filterNot { it.point == originPoint }
     var camera by remember { mutableStateOf<MapCamera>(MapCamera.Focus(area.center, area.zoom)) }
     var mapStatus by remember(mapView) { mutableStateOf(mapView.status) }
 
@@ -147,10 +158,18 @@ internal fun GuideScreen(
     }
 
     fun choosePlace(newPlace: Place) {
-        if (newPlace.id == destinationId) return
+        if (newPlace.id == selectedPlaceId) return
+        if (newPlace.area != area) clearRoute()
+        selectedPlaceId = newPlace.id
+    }
+
+    fun changeStops(ids: List<String>) {
         clearRoute()
-        if (startOverride?.point == newPlace.point) startOverride = null
-        destinationId = newPlace.id
+        if (area == GuideArea.PETERSBURG) {
+            petersburgStops = ArrayList(ids)
+        } else {
+            kronstadtStops = ArrayList(ids)
+        }
     }
 
     fun chooseStart(origin: RouteStart) {
@@ -172,12 +191,17 @@ internal fun GuideScreen(
             route = RouteState.Error("Для пешего маршрута выберите старт в том же городе.")
             return
         }
+        val points = listOf(origin.point) + itinerary.map { it.point }.filterNot { it == origin.point }
+        if (points.size < 2) {
+            route = RouteState.Error("Добавьте хотя бы одну остановку после старта.")
+            return
+        }
         route = RouteState.Loading
         job = scope.launch {
             try {
-                val result = RouteClient.load(origin.point, place.point, mode)
+                val result = RouteClient.load(points, mode)
                 route = RouteState.Ready(result, origin.point)
-                camera = MapCamera.Fit(result.line + listOf(origin.point, place.point), ++cameraRevision)
+                camera = MapCamera.Fit(result.line + points, ++cameraRevision)
             } catch (error: RouteException) {
                 route = RouteState.Error(error.message.orEmpty())
             }
@@ -221,7 +245,7 @@ internal fun GuideScreen(
             modifier = modifier,
             mapView = mapView,
             content = MapContent(
-                place.id, readyRoute?.origin ?: start?.point, device?.point,
+                place.id, stops.map { it.id }.toSet(), originPoint, device?.point,
                 readyRoute?.route?.line.orEmpty(), picking,
             ),
             camera = camera,
@@ -230,7 +254,6 @@ internal fun GuideScreen(
             locationState = locationState,
             onArea = { selectedArea ->
                 if (selectedArea != area) {
-                    startOverride = null
                     choosePlace(guidePlaces.first { it.area == selectedArea })
                 }
                 goTo(selectedArea.center, selectedArea.zoom)
@@ -248,6 +271,9 @@ internal fun GuideScreen(
             modifier = modifier,
             place = place,
             areaPlaces = areaPlaces,
+            stops = stops,
+            hasStops = if (useDeviceStart) itinerary.isNotEmpty() else stops.isNotEmpty(),
+            startPoint = originPoint,
             device = device,
             startLabel = if (useDeviceStart) "Моё местоположение" else start?.label,
             useDeviceStart = useDeviceStart,
@@ -257,6 +283,14 @@ internal fun GuideScreen(
             picking = picking,
             onPlace = { choosePlace(it); goTo(it.point, 15.0) },
             onStart = ::chooseStart,
+            onAddStop = { changeStops(stopIds + it.id) },
+            onRemoveStop = { changeStops(stopIds - it.id) },
+            onMoveStop = { stop, neighbor ->
+                val updated = ArrayList(stopIds)
+                Collections.swap(updated, updated.indexOf(stop.id), updated.indexOf(neighbor.id))
+                changeStops(updated)
+            },
+            onResetStops = { changeStops(cityTour(area)) },
             onDeviceStart = ::chooseDeviceStart,
             onPick = {
                 clearRoute()
@@ -460,6 +494,9 @@ private fun RoutePanel(
     modifier: Modifier,
     place: Place,
     areaPlaces: List<Place>,
+    stops: List<Place>,
+    hasStops: Boolean,
+    startPoint: MapPoint?,
     device: LocationState.Found?,
     startLabel: String?,
     useDeviceStart: Boolean,
@@ -469,76 +506,128 @@ private fun RoutePanel(
     picking: Boolean,
     onPlace: (Place) -> Unit,
     onStart: (RouteStart) -> Unit,
+    onAddStop: (Place) -> Unit,
+    onRemoveStop: (Place) -> Unit,
+    onMoveStop: (Place, Place) -> Unit,
+    onResetStops: () -> Unit,
     onDeviceStart: () -> Unit,
     onPick: () -> Unit,
     onMode: (TravelMode) -> Unit,
     onRoute: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
+    var editingStops by remember(place.area) { mutableStateOf(false) }
+    if (editingStops) {
+        StopEditor(
+            stops = stops,
+            available = areaPlaces.filter { it.point != startPoint && it !in stops },
+            onAdd = onAddStop,
+            onRemove = onRemoveStop,
+            onMove = onMoveStop,
+            onReset = onResetStops,
+            onDismiss = { editingStops = false },
+        )
+    }
     val uri = LocalUriHandler.current
     Column(
-        modifier.background(Paper).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
+        modifier.background(Paper).padding(horizontal = 18.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (candidate in areaPlaces) {
-                Choice(candidate.shortName, selected = candidate.id == place.id, onClick = { onPlace(candidate) })
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(place.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            if (place.address != place.name) {
-                Text(place.address, style = MaterialTheme.typography.bodyMedium, color = Muted)
-            }
-            Text(place.description, style = MaterialTheme.typography.bodySmall)
-            if (device != null) Text(locationDetails(device, place), style = MaterialTheme.typography.labelSmall, color = Muted)
-        }
-        HorizontalDivider(color = Rule)
-
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("Маршрут", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            for (option in TravelMode.entries) Choice(option.label, selected = option == mode, onClick = { onMode(option) })
-        }
-        Box {
-            Surface(
-                onClick = { menu = true }, shape = RoundedCornerShape(15.dp), color = White,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 47.dp), border = BorderStroke(1.dp, Rule),
-            ) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Box(Modifier.size(9.dp).background(Green, CircleShape))
-                    Column(Modifier.weight(1f)) {
-                        Text("Старт", color = Muted, style = MaterialTheme.typography.labelSmall)
-                        Text(startLabel ?: "Выбрать точку", fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.bodyMedium)
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            key(place.area) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (candidate in areaPlaces) {
+                        Choice(candidate.shortName, selected = candidate.id == place.id, onClick = { onPlace(candidate) })
                     }
-                    Text("Изменить", color = Indigo, style = MaterialTheme.typography.labelMedium)
                 }
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.heightIn(max = 310.dp)) {
-                DropdownMenuItem(
-                    text = { Text("Моё местоположение") },
-                    onClick = {
-                        menu = false
-                        onDeviceStart()
-                    },
-                )
-                DropdownMenuItem(text = { Text("Выбрать на карте") }, onClick = { menu = false; onPick() })
-                val otherPlaces = guidePlaces.filterNot { it.id == place.id }.sortedBy { it.area != place.area }
-                for (item in otherPlaces) {
-                    DropdownMenuItem(text = {
-                        Column {
-                            Text(item.name)
-                            Text(item.area.label, color = Muted, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }, onClick = { menu = false; onStart(item.asStart()) })
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(place.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                if (place.address != place.name) {
+                    Text(place.address, style = MaterialTheme.typography.bodyMedium, color = Muted)
                 }
+                Text(place.description, style = MaterialTheme.typography.bodySmall)
+                if (device != null) Text(locationDetails(device, place), style = MaterialTheme.typography.labelSmall, color = Muted)
+                if (place.point != startPoint && place !in stops) {
+                    TextButton(onClick = { onAddStop(place) }) { Text("Добавить в маршрут") }
+                }
+            }
+            HorizontalDivider(color = Rule)
+
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("Маршрут", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                for (option in TravelMode.entries) Choice(option.label, selected = option == mode, onClick = { onMode(option) })
+            }
+            Box {
+                Surface(
+                    onClick = { menu = true }, shape = RoundedCornerShape(15.dp), color = White,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 47.dp), border = BorderStroke(1.dp, Rule),
+                ) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Box(Modifier.size(9.dp).background(Green, CircleShape))
+                        Column(Modifier.weight(1f)) {
+                            Text("Старт", color = Muted, style = MaterialTheme.typography.labelSmall)
+                            Text(startLabel ?: "Выбрать точку", fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Text("Изменить", color = Indigo, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.heightIn(max = 310.dp)) {
+                    DropdownMenuItem(
+                        text = { Text("Моё местоположение") },
+                        onClick = {
+                            menu = false
+                            onDeviceStart()
+                        },
+                    )
+                    DropdownMenuItem(text = { Text("Выбрать на карте") }, onClick = { menu = false; onPick() })
+                    val otherPlaces = guidePlaces.sortedBy { it.area != place.area }
+                    for (item in otherPlaces) {
+                        DropdownMenuItem(text = {
+                            Column {
+                                Text(item.name)
+                                Text(item.area.label, color = Muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }, onClick = { menu = false; onStart(item.asStart()) })
+                    }
+                }
+            }
+
+        }
+        Surface(
+            onClick = { editingStops = true },
+            shape = RoundedCornerShape(15.dp),
+            color = White,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            border = BorderStroke(1.dp, Rule),
+        ) {
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Остановки (${stops.size})", color = Ink, fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stops.joinToString(" → ") { it.shortName }.ifEmpty { "Добавьте места" },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = Muted,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                Text("Изменить", color = Indigo, style = MaterialTheme.typography.labelMedium)
             }
         }
-
         if (useDeviceStart) {
-            Text("Для расчёта BRouter получит координаты старта и финиша.",
+            Text("BRouter получит координаты старта и остановок.",
                 color = Muted, style = MaterialTheme.typography.bodySmall)
         }
         val status = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -562,11 +651,70 @@ private fun RoutePanel(
         }
         Button(
             onClick = onRoute,
-            enabled = startLabel != null && !picking && !waitingForLocation && route != RouteState.Loading,
+            enabled = hasStops && startLabel != null && !picking && !waitingForLocation && route != RouteState.Loading,
             modifier = status.fillMaxWidth().heightIn(min = 49.dp),
             shape = RoundedCornerShape(15.dp),
         ) { Text(label, fontWeight = FontWeight.SemiBold) }
     }
+}
+
+@Composable
+private fun StopEditor(
+    stops: List<Place>,
+    available: List<Place>,
+    onAdd: (Place) -> Unit,
+    onRemove: (Place) -> Unit,
+    onMove: (Place, Place) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Остановки маршрута") },
+        text = {
+            Column(
+                Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (stops.isEmpty()) Text("Добавьте место из списка ниже.")
+                stops.forEachIndexed { index, stop ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("${index + 1}. ${stop.name}", Modifier.weight(1f), color = Ink)
+                        IconButton(
+                            onClick = { onMove(stop, stops[index - 1]) },
+                            enabled = index > 0,
+                            modifier = Modifier.semantics { contentDescription = "Поднять ${stop.name}" },
+                        ) { Text("↑") }
+                        IconButton(
+                            onClick = { onMove(stop, stops[index + 1]) },
+                            enabled = index < stops.lastIndex,
+                            modifier = Modifier.semantics { contentDescription = "Опустить ${stop.name}" },
+                        ) { Text("↓") }
+                        IconButton(
+                            onClick = { onRemove(stop) },
+                            modifier = Modifier.semantics { contentDescription = "Убрать ${stop.name}" },
+                        ) { Text("×") }
+                    }
+                }
+                if (available.isNotEmpty()) {
+                    HorizontalDivider(color = Rule)
+                    for (place in available) {
+                        TextButton(onClick = { onAdd(place) }) { Text("Добавить ${place.name}") }
+                    }
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = onReset) { Text("Весь город") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Готово") } },
+    )
+}
+
+private fun cityTour(area: GuideArea): List<String> = when (area) {
+    GuideArea.PETERSBURG -> listOf("saint-isaacs-cathedral", "bronze-horseman", "palace-square", "kazan-cathedral")
+    GuideArea.KRONSTADT -> listOf("kronstadt-gostiny-dvor", "kronstadt-petrovsky-park", "kronstadt-summer-garden", "naval-cathedral")
 }
 
 @Composable

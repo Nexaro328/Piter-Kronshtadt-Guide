@@ -27,19 +27,20 @@ object RouteClient {
     private val requestLock = Mutex()
     private var lastRequest = 0L
 
-    suspend fun load(start: MapPoint, finish: MapPoint, mode: TravelMode): GuideRoute =
+    suspend fun load(points: List<MapPoint>, mode: TravelMode): GuideRoute =
         withContext(Dispatchers.IO) {
             requestLock.withLock {
                 val sinceLast = SystemClock.elapsedRealtime() - lastRequest
                 delay((1_000 - sinceLast).coerceAtLeast(0))
                 ensureActive()
                 lastRequest = SystemClock.elapsedRealtime()
-                request(start, finish, mode)
+                request(points, mode)
             }
         }
 
-    private fun request(start: MapPoint, finish: MapPoint, mode: TravelMode): GuideRoute {
-        val coordinates = listOf(start, finish).joinToString("%7C") { "${it.longitude},${it.latitude}" }
+    private fun request(points: List<MapPoint>, mode: TravelMode): GuideRoute {
+        require(points.size >= 2)
+        val coordinates = points.joinToString("%7C") { "${it.longitude},${it.latitude}" }
         val url = URL(
             "https://brouter.de/brouter?lonlats=$coordinates" +
                 "&profile=${mode.profile}&alternativeidx=0&format=geojson",
@@ -62,7 +63,7 @@ object RouteClient {
                     error.contains("no track", ignoreCase = true) ||
                     error.contains("not mapped", ignoreCase = true)
                 ) {
-                    throw RouteException("Маршрут не найден. Выберите другую точку или способ передвижения.")
+                    throw RouteException("Маршрут не найден. Измените остановки или способ передвижения.")
                 }
                 throw RouteException("Сервис не смог рассчитать маршрут. Попробуйте чуть позже.")
             }
@@ -85,7 +86,7 @@ object RouteClient {
         val track = (0 until features.length()).firstNotNullOfOrNull { index ->
             val feature = features.getJSONObject(index)
             feature.takeIf { it.optJSONObject("geometry")?.optString("type") == "LineString" }
-        } ?: throw RouteException("Маршрут не найден. Попробуйте изменить старт.")
+        } ?: throw RouteException("Маршрут не найден. Попробуйте изменить остановки.")
 
         val positions = track.getJSONObject("geometry").getJSONArray("coordinates")
         val points = List(positions.length()) { index ->
@@ -96,7 +97,7 @@ object RouteClient {
         val meters = properties.getDouble("track-length")
         val seconds = properties.getDouble("total-time")
         if (points.size < 2 || !meters.isFinite() || !seconds.isFinite() || meters <= 0 || seconds <= 0) {
-            throw RouteException("Точки старта и финиша слишком близко. Попробуйте изменить старт.")
+            throw RouteException("Старт и остановки слишком близко. Попробуйте изменить маршрут.")
         }
         return GuideRoute(points, meters, seconds)
     }

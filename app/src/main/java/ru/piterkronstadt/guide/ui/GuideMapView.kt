@@ -23,12 +23,14 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import ru.piterkronstadt.guide.data.MapPoint
+import ru.piterkronstadt.guide.data.Place
 import ru.piterkronstadt.guide.data.guidePlaces
 
 internal enum class MapStatus { Loading, Ready, Unavailable }
 
 internal data class MapContent(
-    val destinationId: String,
+    val selectedPlaceId: String,
+    val stopIds: Set<String>,
     val start: MapPoint?,
     val device: MapPoint?,
     val route: List<MapPoint>,
@@ -157,7 +159,7 @@ internal class GuideMapView(context: Context) : MapView(
         val pixel = active.projection.toScreenLocation(position)
         val touchRadius = 18 * resources.displayMetrics.density
         val target = RectF(pixel.x - touchRadius, pixel.y - touchRadius, pixel.x + touchRadius, pixel.y + touchRadius)
-        val feature = active.queryRenderedFeatures(target, SELECTED_LAYER, PLACES_LAYER).firstOrNull()
+        val feature = active.queryRenderedFeatures(target, SELECTED_LAYER, STOPS_LAYER, PLACES_LAYER).firstOrNull()
         val id = feature?.getStringProperty("id") ?: return false
         onPlaceSelected(id)
         return true
@@ -167,6 +169,7 @@ internal class GuideMapView(context: Context) : MapView(
         style.addSource(GeoJsonSource(ROUTE_SOURCE))
         style.addSource(GeoJsonSource(GUIDE_POINTS))
         style.addSource(GeoJsonSource(SELECTED_SOURCE))
+        style.addSource(GeoJsonSource(STOPS_SOURCE))
         style.addSource(GeoJsonSource(START_SOURCE))
         style.addSource(GeoJsonSource(DEVICE_SOURCE))
 
@@ -174,7 +177,9 @@ internal class GuideMapView(context: Context) : MapView(
         style.addLayer(routeLayer("route-line", Color.rgb(57, 86, 214), 5.5f))
         style.addLayer(dotLayer(PLACES_LAYER, GUIDE_POINTS, Color.rgb(150, 69, 39), 12f))
         style.addLayer(markerCenter("guide-place-centers", GUIDE_POINTS))
-        style.addLayer(dotLayer(SELECTED_LAYER, SELECTED_SOURCE, Color.rgb(42, 68, 183), 15f))
+        style.addLayer(dotLayer(STOPS_LAYER, STOPS_SOURCE, Color.rgb(42, 68, 183), 12f))
+        style.addLayer(markerCenter("guide-stop-centers", STOPS_SOURCE))
+        style.addLayer(dotLayer(SELECTED_LAYER, SELECTED_SOURCE, Color.rgb(104, 64, 150), 15f))
         style.addLayer(markerCenter("guide-destination-center", SELECTED_SOURCE))
         style.addLayer(dotLayer("route-start", START_SOURCE, Color.rgb(16, 125, 94), 7f))
         style.addLayer(dotLayer("device-position", DEVICE_SOURCE, Color.rgb(26, 114, 230), 7f))
@@ -185,14 +190,10 @@ internal class GuideMapView(context: Context) : MapView(
     private fun renderContent() {
         val state = content ?: return
         val style = currentStyle ?: return
-        val selected = guidePlaces.first { it.id == state.destinationId }
-        val pins = guidePlaces.filterNot { it.id == selected.id }.map { place ->
-            Feature.fromGeometry(place.point.toGeoPoint()).apply {
-                addStringProperty("id", place.id)
-            }
-        }
-        val destination = Feature.fromGeometry(selected.point.toGeoPoint()).apply {
-            addStringProperty("id", selected.id)
+        val selected = guidePlaces.first { it.id == state.selectedPlaceId }
+        val (stops, places) = guidePlaces.filterNot { it.id == selected.id }.partition { it.id in state.stopIds }
+        fun feature(place: Place) = Feature.fromGeometry(place.point.toGeoPoint()).apply {
+            addStringProperty("id", place.id)
         }
         val route = if (state.route.size >= 2) {
             listOf(Feature.fromGeometry(LineString.fromLngLats(state.route.map(MapPoint::toGeoPoint))))
@@ -200,8 +201,9 @@ internal class GuideMapView(context: Context) : MapView(
             emptyList()
         }
         style.setFeatures(ROUTE_SOURCE, route)
-        style.setFeatures(GUIDE_POINTS, pins)
-        style.setFeatures(SELECTED_SOURCE, listOf(destination))
+        style.setFeatures(GUIDE_POINTS, places.map(::feature))
+        style.setFeatures(STOPS_SOURCE, stops.map(::feature))
+        style.setFeatures(SELECTED_SOURCE, listOf(feature(selected)))
         style.setFeatures(START_SOURCE, listOfNotNull(state.start?.let { Feature.fromGeometry(it.toGeoPoint()) }))
         style.setFeatures(DEVICE_SOURCE, listOfNotNull(state.device?.let { Feature.fromGeometry(it.toGeoPoint()) }))
     }
@@ -240,6 +242,8 @@ internal class GuideMapView(context: Context) : MapView(
         const val SELECTED_SOURCE = "guide-destination"
         const val ROUTE_SOURCE = "guide-route"
         const val START_SOURCE = "guide-start"
+        const val STOPS_SOURCE = "guide-tour-stops"
+        const val STOPS_LAYER = "guide-tour-stop-pins"
         const val DEVICE_SOURCE = "guide-device"
         const val PLACES_LAYER = "guide-place-pins"
         const val SELECTED_LAYER = "guide-destination-pin"
