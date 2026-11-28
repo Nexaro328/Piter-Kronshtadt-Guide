@@ -1,6 +1,6 @@
 # Данные о достопримечательностях
 
-Приложение использует [четыре встроенные записи](../app/src/main/java/ru/piterkronstadt/guide/data/GuidePlaces.kt). Координаты обозначают места для отображения на карте. Маршрутизатор привязывает их к доступной дорожной или пешеходной сети.
+Приложение использует [восемь встроенных записей](../app/src/main/java/ru/piterkronstadt/guide/data/GuidePlaces.kt). Координаты обозначают места для отображения на карте. Маршрутизатор привязывает их к доступной дорожной или пешеходной сети.
 
 | Место | Источник | Дата сверки |
 | --- | --- | --- |
@@ -8,5 +8,9 @@
 | Исаакиевский собор | [Государственный музей «Исаакиевский собор»](https://www.cathedral.ru/ru/visitors/directions), [координаты колоннады](https://www.tourister.ru/world/europe/russia/city/saint_petersburg/viewpoints/44096) | 27.11.2026 |
 | Морской Никольский собор | [Музей истории Кронштадта](https://special.visitkronshtadt.ru/morskoy_sobor) | 27.11.2026 |
 | Летний сад | [Музей истории Кронштадта](https://visitkronshtadt.ru/sad), [координаты контрольной точки в саду](https://www.runcity.org/ru/events/kronshtadt2018/routes/cp908/) | 27.11.2026 |
+| Медный всадник | [Visit Petersburg](https://visit-petersburg.ru/leisure/places/tp-194718-mednyy-vsadnik/), [координаты](https://www.russian-goldenring.ru/sights/3603/) | 28.11.2026 |
+| Казанский собор | [Паломническая энциклопедия](https://azbyka.ru/palomnik/Казанский_собор), [координаты](https://experience.tripster.ru/sights/9014-kazanskij-sobor/) | 28.11.2026 |
+| Петровский парк | [Музей истории Кронштадта](https://www.visitkronshtadt.ru/petrpark), [координаты](https://tur-ray.ru/kronshtadt-attractions.html) | 28.11.2026 |
+| Гостиный двор | [Адрес и координаты](https://www.tourister.ru/world/europe/russia/city/kronshtadt/placeofinterest/28660) | 28.11.2026 |
 
 Требования к полному каталогу описаны в документе 02, а перенос в Room — в документе 03 из папки [docs](../docs).

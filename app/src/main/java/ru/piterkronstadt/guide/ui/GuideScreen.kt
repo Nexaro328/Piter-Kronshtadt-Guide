@@ -100,7 +100,7 @@ private data class RouteStart(val label: String, val point: MapPoint, val area: 
 private sealed interface RouteState {
     data object Idle : RouteState
     data object Loading : RouteState
-    data class Ready(val route: GuideRoute) : RouteState
+    data class Ready(val route: GuideRoute, val origin: MapPoint) : RouteState
     data class Error(val message: String) : RouteState
 }
 
@@ -114,6 +114,8 @@ internal fun GuideScreen(
 ) {
     var destinationId by rememberSaveable { mutableStateOf(guidePlaces.first().id) }
     var mode by rememberSaveable { mutableStateOf(TravelMode.WALKING) }
+    var useDeviceStart by remember { mutableStateOf(true) }
+    var waitingForLocation by remember { mutableStateOf(false) }
     var startOverride by remember { mutableStateOf<RouteStart?>(null) }
     var picking by remember { mutableStateOf(false) }
     var route by remember { mutableStateOf<RouteState>(RouteState.Idle) }
@@ -123,12 +125,18 @@ internal fun GuideScreen(
     val place = guidePlaces.firstOrNull { it.id == destinationId } ?: guidePlaces.first()
     val area = place.area
     val areaPlaces = guidePlaces.filter { it.area == area }
-    val start = startOverride ?: areaPlaces.firstOrNull { it.id != place.id }?.asStart()
     val device = locationState as? LocationState.Found
+    val start = if (useDeviceStart) {
+        device?.let { RouteStart("Моё местоположение", it.point) }
+    } else {
+        startOverride ?: areaPlaces.firstOrNull { it.id != place.id }?.asStart()
+    }
+    val readyRoute = route as? RouteState.Ready
     var camera by remember { mutableStateOf<MapCamera>(MapCamera.Focus(area.center, area.zoom)) }
     var mapStatus by remember(mapView) { mutableStateOf(mapView.status) }
 
     fun clearRoute() {
+        waitingForLocation = false
         job?.cancel()
         job = null
         route = RouteState.Idle
@@ -147,13 +155,19 @@ internal fun GuideScreen(
 
     fun chooseStart(origin: RouteStart) {
         clearRoute()
+        useDeviceStart = false
         startOverride = origin
         picking = false
     }
 
-    fun buildRoute() {
-        val origin = start ?: return
-        if (route == RouteState.Loading) return
+    fun chooseDeviceStart() {
+        clearRoute()
+        useDeviceStart = true
+        startOverride = null
+        picking = false
+    }
+
+    fun buildRoute(origin: RouteStart) {
         if (mode == TravelMode.WALKING && origin.area != null && origin.area != area) {
             route = RouteState.Error("Для пешего маршрута выберите старт в том же городе.")
             return
@@ -162,7 +176,7 @@ internal fun GuideScreen(
         job = scope.launch {
             try {
                 val result = RouteClient.load(origin.point, place.point, mode)
-                route = RouteState.Ready(result)
+                route = RouteState.Ready(result, origin.point)
                 camera = MapCamera.Fit(result.line + listOf(origin.point, place.point), ++cameraRevision)
             } catch (error: RouteException) {
                 route = RouteState.Error(error.message.orEmpty())
@@ -179,7 +193,27 @@ internal fun GuideScreen(
         }
     }
     LaunchedEffect(device) {
-        if (device != null) goTo(device.point, if (device.approximatePermission) 13.0 else 15.5)
+        if (device != null && !waitingForLocation && route != RouteState.Loading) {
+            goTo(device.point, if (device.approximatePermission) 13.0 else 15.5)
+        }
+    }
+
+    LaunchedEffect(locationState, waitingForLocation) {
+        if (!waitingForLocation || locationState == LocationState.Loading) return@LaunchedEffect
+        waitingForLocation = false
+        when (locationState) {
+            is LocationState.Found -> buildRoute(RouteStart("Моё местоположение", locationState.point))
+            LocationState.PermissionDenied -> route = RouteState.Error(
+                "Разрешите геолокацию или выберите другой старт.",
+            )
+            LocationState.Disabled -> route = RouteState.Error(
+                "Включите геолокацию или выберите другой старт.",
+            )
+            LocationState.Unavailable -> route = RouteState.Error(
+                "Не удалось определить местоположение. Повторите попытку или выберите старт на карте.",
+            )
+            LocationState.Idle, LocationState.Loading -> Unit
+        }
     }
 
     val map: @Composable (Modifier) -> Unit = { modifier ->
@@ -187,8 +221,8 @@ internal fun GuideScreen(
             modifier = modifier,
             mapView = mapView,
             content = MapContent(
-                place.id, start?.point, device?.point,
-                (route as? RouteState.Ready)?.route?.line.orEmpty(), picking,
+                place.id, readyRoute?.origin ?: start?.point, device?.point,
+                readyRoute?.route?.line.orEmpty(), picking,
             ),
             camera = camera,
             status = mapStatus,
@@ -215,20 +249,34 @@ internal fun GuideScreen(
             place = place,
             areaPlaces = areaPlaces,
             device = device,
-            start = start,
+            startLabel = if (useDeviceStart) "Моё местоположение" else start?.label,
+            useDeviceStart = useDeviceStart,
+            waitingForLocation = waitingForLocation,
             mode = mode,
             route = route,
             picking = picking,
             onPlace = { choosePlace(it); goTo(it.point, 15.0) },
             onStart = ::chooseStart,
-            onPick = { picking = true },
+            onDeviceStart = ::chooseDeviceStart,
+            onPick = {
+                clearRoute()
+                picking = true
+            },
             onMode = {
                 if (it != mode) {
                     clearRoute()
                     mode = it
                 }
             },
-            onRoute = ::buildRoute,
+            onRoute = {
+                if (useDeviceStart) {
+                    clearRoute()
+                    waitingForLocation = true
+                    onLocate()
+                } else {
+                    start?.let(::buildRoute)
+                }
+            },
         )
     }
 
@@ -413,12 +461,15 @@ private fun RoutePanel(
     place: Place,
     areaPlaces: List<Place>,
     device: LocationState.Found?,
-    start: RouteStart?,
+    startLabel: String?,
+    useDeviceStart: Boolean,
+    waitingForLocation: Boolean,
     mode: TravelMode,
     route: RouteState,
     picking: Boolean,
     onPlace: (Place) -> Unit,
     onStart: (RouteStart) -> Unit,
+    onDeviceStart: () -> Unit,
     onPick: () -> Unit,
     onMode: (TravelMode) -> Unit,
     onRoute: () -> Unit,
@@ -459,13 +510,20 @@ private fun RoutePanel(
                     Box(Modifier.size(9.dp).background(Green, CircleShape))
                     Column(Modifier.weight(1f)) {
                         Text("Старт", color = Muted, style = MaterialTheme.typography.labelSmall)
-                        Text(start?.label ?: "Выбрать точку", fontWeight = FontWeight.SemiBold,
+                        Text(startLabel ?: "Выбрать точку", fontWeight = FontWeight.SemiBold,
                             style = MaterialTheme.typography.bodyMedium)
                     }
                     Text("Изменить", color = Indigo, style = MaterialTheme.typography.labelMedium)
                 }
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.heightIn(max = 310.dp)) {
+                DropdownMenuItem(
+                    text = { Text("Моё местоположение") },
+                    onClick = {
+                        menu = false
+                        onDeviceStart()
+                    },
+                )
                 DropdownMenuItem(text = { Text("Выбрать на карте") }, onClick = { menu = false; onPick() })
                 val otherPlaces = guidePlaces.filterNot { it.id == place.id }.sortedBy { it.area != place.area }
                 for (item in otherPlaces) {
@@ -479,6 +537,10 @@ private fun RoutePanel(
             }
         }
 
+        if (useDeviceStart) {
+            Text("Для расчёта BRouter получит координаты старта и финиша.",
+                color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
         val status = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         when (route) {
             is RouteState.Ready -> Row(
@@ -493,14 +555,14 @@ private fun RoutePanel(
                 style = MaterialTheme.typography.bodySmall)
             else -> Unit
         }
-        val label = when (route) {
+        val label = if (waitingForLocation) "Определяем местоположение…" else when (route) {
             RouteState.Loading -> "Строим маршрут…"
             is RouteState.Ready -> "Перестроить маршрут"
             else -> "Построить маршрут"
         }
         Button(
             onClick = onRoute,
-            enabled = start != null && !picking && route != RouteState.Loading,
+            enabled = startLabel != null && !picking && !waitingForLocation && route != RouteState.Loading,
             modifier = status.fillMaxWidth().heightIn(min = 49.dp),
             shape = RoundedCornerShape(15.dp),
         ) { Text(label, fontWeight = FontWeight.SemiBold) }

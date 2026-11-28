@@ -78,8 +78,10 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         mapView.onStop()
         super.onStop()
-        locationJob?.cancel()
-        if (locationState == LocationState.Loading) locationState = LocationState.Idle
+        if (locationJob?.isActive == true) {
+            locationJob?.cancel()
+            locationState = LocationState.Idle
+        }
     }
 
     override fun onDestroy() {
@@ -103,7 +105,8 @@ class MainActivity : ComponentActivity() {
     private fun requestLocation() {
         if (canReadLocation()) {
             locate()
-        } else {
+        } else if (locationState != LocationState.Loading) {
+            locationState = LocationState.Loading
             locationPermission.launch(arrayOf(ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION))
         }
     }

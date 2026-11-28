@@ -3,8 +3,8 @@ package ru.piterkronstadt.guide.data
 data class MapPoint(val latitude: Double, val longitude: Double)
 
 enum class GuideArea(val label: String, val center: MapPoint, val zoom: Double) {
-    PETERSBURG("Санкт-Петербург", MapPoint(59.9372, 30.3112), 13.7),
-    KRONSTADT("Кронштадт", MapPoint(59.9897, 29.7777), 14.1),
+    PETERSBURG("Санкт-Петербург", MapPoint(59.9370, 30.3134), 13.2),
+    KRONSTADT("Кронштадт", MapPoint(59.9919, 29.7726), 13.6),
 }
 
 data class Place(
@@ -38,6 +38,24 @@ val guidePlaces = listOf(
         point = MapPoint(59.9344057, 30.3062299),
     ),
     Place(
+        id = "bronze-horseman",
+        name = "Медный всадник",
+        shortName = "Медный всадник",
+        area = GuideArea.PETERSBURG,
+        address = "Сенатская площадь",
+        description = "Конный памятник Петру I на Сенатской площади у Невы.",
+        point = MapPoint(59.93640, 30.30220),
+    ),
+    Place(
+        id = "kazan-cathedral",
+        name = "Казанский собор",
+        shortName = "Казанский собор",
+        area = GuideArea.PETERSBURG,
+        address = "Казанская площадь, 2",
+        description = "Собор на Невском проспекте с полукруглой колоннадой, выходящей на проспект.",
+        point = MapPoint(59.93446, 30.32464),
+    ),
+    Place(
         id = "naval-cathedral",
         name = "Морской Никольский собор",
         shortName = "Морской собор",
@@ -54,5 +72,23 @@ val guidePlaces = listOf(
         address = "Петровская улица",
         description = "Исторический сад Кронштадта. Его главная аллея проходит по линии первой улицы города.",
         point = MapPoint(59.987506, 29.776821),
+    ),
+    Place(
+        id = "kronstadt-petrovsky-park",
+        name = "Петровский парк",
+        shortName = "Петровский парк",
+        area = GuideArea.KRONSTADT,
+        address = "Макаровская улица",
+        description = "Парк у Петровской пристани с памятником Петру I.",
+        point = MapPoint(59.98698, 29.76877),
+    ),
+    Place(
+        id = "kronstadt-gostiny-dvor",
+        name = "Гостиный двор",
+        shortName = "Гостиный двор",
+        area = GuideArea.KRONSTADT,
+        address = "проспект Ленина, 16",
+        description = "Исторические торговые ряды, занимающие квартал рядом с Андреевским сквером.",
+        point = MapPoint(59.99689, 29.76706),
     ),
 )
