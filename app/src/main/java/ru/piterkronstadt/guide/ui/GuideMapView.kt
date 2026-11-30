@@ -174,15 +174,15 @@ internal class GuideMapView(context: Context) : MapView(
         style.addSource(GeoJsonSource(DEVICE_SOURCE))
 
         style.addLayer(routeLayer("route-outline", Color.WHITE, 9f))
-        style.addLayer(routeLayer("route-line", Color.rgb(57, 86, 214), 5.5f))
-        style.addLayer(dotLayer(PLACES_LAYER, GUIDE_POINTS, Color.rgb(150, 69, 39), 12f))
+        style.addLayer(routeLayer("route-line", Color.rgb(29, 91, 65), 5.5f))
+        style.addLayer(dotLayer(PLACES_LAYER, GUIDE_POINTS, Color.rgb(143, 79, 38), 12f))
         style.addLayer(markerCenter("guide-place-centers", GUIDE_POINTS))
-        style.addLayer(dotLayer(STOPS_LAYER, STOPS_SOURCE, Color.rgb(42, 68, 183), 12f))
+        style.addLayer(dotLayer(STOPS_LAYER, STOPS_SOURCE, Color.rgb(35, 103, 74), 12f))
         style.addLayer(markerCenter("guide-stop-centers", STOPS_SOURCE))
-        style.addLayer(dotLayer(SELECTED_LAYER, SELECTED_SOURCE, Color.rgb(104, 64, 150), 15f))
+        style.addLayer(dotLayer(SELECTED_LAYER, SELECTED_SOURCE, Color.rgb(157, 87, 37), 15f))
         style.addLayer(markerCenter("guide-destination-center", SELECTED_SOURCE))
-        style.addLayer(dotLayer("route-start", START_SOURCE, Color.rgb(16, 125, 94), 7f))
-        style.addLayer(dotLayer("device-position", DEVICE_SOURCE, Color.rgb(26, 114, 230), 7f))
+        style.addLayer(dotLayer("route-start", START_SOURCE, Color.rgb(91, 121, 34), 7f))
+        style.addLayer(dotLayer("device-position", DEVICE_SOURCE, Color.rgb(17, 104, 133), 7f))
         currentStyle = style
         renderContent()
     }
@@ -248,7 +248,7 @@ internal class GuideMapView(context: Context) : MapView(
         const val PLACES_LAYER = "guide-place-pins"
         const val SELECTED_LAYER = "guide-destination-pin"
         const val FALLBACK_STYLE =
-            """{"version":8,"sources":{},"layers":[{"id":"background","type":"background","paint":{"background-color":"#e5ebf4"}}]}"""
+            """{"version":8,"sources":{},"layers":[{"id":"background","type":"background","paint":{"background-color":"#e3eddf"}}]}"""
     }
 }
 

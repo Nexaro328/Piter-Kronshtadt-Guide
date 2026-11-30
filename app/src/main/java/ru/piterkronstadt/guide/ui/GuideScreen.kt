@@ -3,19 +3,26 @@ package ru.piterkronstadt.guide.ui
 import android.location.Location
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -45,26 +52,31 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.util.Collections
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import ru.piterkronstadt.guide.R
 import ru.piterkronstadt.guide.data.GuideArea
 import ru.piterkronstadt.guide.data.GuideRoute
 import ru.piterkronstadt.guide.data.MapPoint
@@ -74,15 +86,30 @@ import ru.piterkronstadt.guide.data.RouteException
 import ru.piterkronstadt.guide.data.TravelMode
 import ru.piterkronstadt.guide.data.guidePlaces
 
-private val Ink = Color(0xFF192747)
-private val Muted = Color(0xFF526078)
-private val Paper = Color(0xFFF9FAFD)
-private val Indigo = Color(0xFF2A44B7)
-private val BlueWash = Color(0xFFE8EDFF)
-private val Green = Color(0xFF107D5E)
-private val Rule = Color(0xFFDDE4F0)
+private val Forest = Color(0xFF16392E)
+private val Pine = Color(0xFF235943)
+private val Ink = Color(0xFF1C3128)
+private val Muted = Color(0xFF4D6357)
+private val Paper = Color(0xFFF1F4EB)
+private val Card = Color(0xFFFFFEF8)
+private val Lime = Color(0xFFD7EAA5)
+private val Sage = Color(0xFFE5EDDA)
+private val Rule = Color(0xFFD2DFD0)
 private val White = Color.White
-private val Theme = lightColorScheme(primary = Indigo, background = Paper, surface = Paper, onSurface = Ink)
+private val Theme = lightColorScheme(
+    primary = Pine,
+    onPrimary = White,
+    primaryContainer = Lime,
+    onPrimaryContainer = Forest,
+    background = Paper,
+    onBackground = Ink,
+    surface = Card,
+    onSurface = Ink,
+    surfaceVariant = Sage,
+    onSurfaceVariant = Muted,
+    outline = Color(0xFF769082),
+    outlineVariant = Rule,
+)
 
 sealed interface LocationState {
     data object Idle : LocationState
@@ -316,7 +343,11 @@ internal fun GuideScreen(
 
     MaterialTheme(colorScheme = Theme) {
         Surface(Modifier.fillMaxSize(), color = Paper) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Column(
+                Modifier.fillMaxSize().windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                ),
+            ) {
                 GuideHeader()
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     if (maxWidth > maxHeight * 1.25f) {
@@ -325,7 +356,7 @@ internal fun GuideScreen(
                             panel(Modifier.weight(1f).fillMaxHeight())
                         }
                     } else {
-                        val panelHeight = maxHeight * 0.53f
+                        val panelHeight = maxHeight * 0.55f
                         Column(Modifier.fillMaxSize()) {
                             map(Modifier.weight(1f).fillMaxWidth())
                             panel(Modifier.fillMaxWidth().heightIn(max = panelHeight))
@@ -340,26 +371,27 @@ internal fun GuideScreen(
 @Composable
 private fun GuideHeader() {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().background(Forest)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+            .padding(horizontal = 18.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(42.dp).background(Indigo, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(24.dp)) {
-                val arrow = Path().apply {
-                    moveTo(size.width * .78f, size.height * .20f)
-                    lineTo(size.width * .25f, size.height * .47f)
-                    lineTo(size.width * .48f, size.height * .56f)
-                    lineTo(size.width * .58f, size.height * .79f)
-                    close()
-                }
-                drawPath(arrow, White)
-                drawCircle(White.copy(alpha = .55f), size.width * .46f, style = Stroke(1.dp.toPx()))
-            }
-        }
-        Column {
-            Text("Питер и Кронштадт", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Карта и маршруты", color = Muted, style = MaterialTheme.typography.labelMedium)
+        val iconShape = RoundedCornerShape(15.dp)
+        Image(
+            painterResource(R.drawable.nevsky_course_mark),
+            contentDescription = null,
+            modifier = Modifier.size(48.dp).clip(iconShape).border(1.dp, Color(0xFF789280), iconShape),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                stringResource(R.string.app_name),
+                color = Card,
+                style = MaterialTheme.typography.headlineSmall,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+            )
+            Text("Петербург и Кронштадт", color = Color(0xFFD0DEC8), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -381,7 +413,11 @@ private fun MapPanel(
     onOpenAppSettings: () -> Unit,
     onOpenLocationSettings: () -> Unit,
 ) {
-    Box(modifier.background(Color(0xFFE5EBF4))) {
+    val mapShape = RoundedCornerShape(24.dp)
+    Box(
+        modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+            .clip(mapShape).background(Sage).border(1.dp, Rule, mapShape),
+    ) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize(), update = { view ->
             view.onPlaceSelected = onPlace
             view.onStartSelected = onStart
@@ -423,32 +459,33 @@ private fun MapPanel(
             }
         }
 
-        Column(
-            Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        Row(
+            Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 31.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            ZoomButton("+", "Приблизить карту") { mapView.zoomBy(1.0) }
             ZoomButton("−", "Отдалить карту") { mapView.zoomBy(-1.0) }
-        }
-
-        val loadingLocation = locationState == LocationState.Loading
-        Surface(
-            onClick = onLocate, enabled = !loadingLocation, color = White, shadowElevation = 5.dp,
-            shape = RoundedCornerShape(17.dp),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 38.dp).size(50.dp)
-                .semantics { contentDescription = "Моё местоположение" },
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (loadingLocation) {
-                    CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.dp)
-                } else {
-                    Canvas(Modifier.size(24.dp)) {
-                        val radius = size.minDimension * .3f
-                        val stroke = 1.8.dp.toPx()
-                        drawCircle(Indigo, radius, style = Stroke(stroke))
-                        drawCircle(Indigo, size.minDimension * .11f)
-                        val axes = listOf(Offset(0f, 1f), Offset(0f, -1f), Offset(1f, 0f), Offset(-1f, 0f))
-                        for (axis in axes) drawLine(Indigo, center + axis * radius, center + axis * (size.minDimension * .48f), stroke)
+            ZoomButton("+", "Приблизить карту") { mapView.zoomBy(1.0) }
+            val loadingLocation = locationState == LocationState.Loading
+            Surface(
+                onClick = onLocate, enabled = !loadingLocation, color = Lime, shadowElevation = 3.dp,
+                shape = CircleShape,
+                modifier = Modifier.size(48.dp).semantics { contentDescription = "Моё местоположение" },
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (loadingLocation) {
+                        CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.dp)
+                    } else {
+                        Canvas(Modifier.size(24.dp)) {
+                            val radius = size.minDimension * .3f
+                            val stroke = 1.8.dp.toPx()
+                            drawCircle(Pine, radius, style = Stroke(stroke))
+                            drawCircle(Pine, size.minDimension * .11f)
+                            val axes = listOf(Offset(0f, 1f), Offset(0f, -1f), Offset(1f, 0f), Offset(-1f, 0f))
+                            for (axis in axes) {
+                                drawLine(Pine, center + axis * radius, center + axis * (size.minDimension * .48f), stroke)
+                            }
+                        }
                     }
                 }
             }
@@ -461,13 +498,13 @@ private fun MapPanel(
 private fun ZoomButton(symbol: String, label: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(width = 50.dp, height = 44.dp).semantics { contentDescription = label },
+        modifier = Modifier.size(44.dp).semantics { contentDescription = label },
         color = White,
-        shape = RoundedCornerShape(15.dp),
-        shadowElevation = 4.dp,
+        shape = CircleShape,
+        shadowElevation = 2.dp,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(symbol, color = Indigo, style = MaterialTheme.typography.titleLarge)
+            Text(symbol, color = Pine, style = MaterialTheme.typography.titleLarge)
         }
     }
 }
@@ -476,16 +513,21 @@ private fun ZoomButton(symbol: String, label: String, onClick: () -> Unit) {
 private fun Attribution(modifier: Modifier) {
     val uri = LocalUriHandler.current
     Row(
-        modifier.background(White.copy(alpha = .94f), RoundedCornerShape(topEnd = 10.dp)),
+        modifier.background(Card.copy(alpha = .95f), RoundedCornerShape(topEnd = 10.dp))
+            .horizontalScroll(rememberScrollState()).padding(start = 8.dp),
     ) {
-        Surface(onClick = { uri.openUri("https://openfreemap.org/") }, color = Color.Transparent) {
-            Text("OpenFreeMap · © OpenMapTiles", Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.labelSmall, color = Ink)
-        }
-        Surface(onClick = { uri.openUri("https://www.openstreetmap.org/copyright") }, color = Color.Transparent) {
-            Text("© OpenStreetMap", Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.labelSmall, color = Ink)
-        }
+        Text(
+            "OpenFreeMap · © OpenMapTiles",
+            Modifier.clickable { uri.openUri("https://openfreemap.org/") }.padding(horizontal = 4.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = Muted,
+        )
+        Text(
+            "© OpenStreetMap",
+            Modifier.clickable { uri.openUri("https://www.openstreetmap.org/copyright") }.padding(horizontal = 4.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = Muted,
+        )
     }
 }
 
@@ -530,12 +572,14 @@ private fun RoutePanel(
     }
     val uri = LocalUriHandler.current
     Column(
-        modifier.background(Paper).padding(horizontal = 18.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(24.dp)).background(Card)
+            .border(1.dp, Rule, RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Column(
             Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             key(place.area) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -544,8 +588,13 @@ private fun RoutePanel(
                     }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(place.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Column(
+                Modifier.fillMaxWidth().background(Paper, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(place.name, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp),
+                    fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
                 if (place.address != place.name) {
                     Text(place.address, style = MaterialTheme.typography.bodyMedium, color = Muted)
                 }
@@ -569,13 +618,13 @@ private fun RoutePanel(
                 ) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Box(Modifier.size(9.dp).background(Green, CircleShape))
+                        Box(Modifier.size(9.dp).background(Pine, CircleShape))
                         Column(Modifier.weight(1f)) {
                             Text("Старт", color = Muted, style = MaterialTheme.typography.labelSmall)
                             Text(startLabel ?: "Выбрать точку", fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.bodyMedium)
                         }
-                        Text("Изменить", color = Indigo, style = MaterialTheme.typography.labelMedium)
+                        Text("Изменить", color = Pine, style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.heightIn(max = 310.dp)) {
@@ -623,7 +672,7 @@ private fun RoutePanel(
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
-                Text("Изменить", color = Indigo, style = MaterialTheme.typography.labelMedium)
+                Text("Изменить", color = Pine, style = MaterialTheme.typography.labelMedium)
             }
         }
         if (useDeviceStart) {
@@ -633,10 +682,10 @@ private fun RoutePanel(
         val status = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         when (route) {
             is RouteState.Ready -> Row(
-                status.fillMaxWidth().background(BlueWash, RoundedCornerShape(15.dp)).padding(start = 12.dp),
+                status.fillMaxWidth().background(Sage, RoundedCornerShape(15.dp)).padding(start = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(routeSummary(route.route), Modifier.weight(1f), color = Indigo,
+                Text(routeSummary(route.route), Modifier.weight(1f), color = Pine,
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 TextButton(onClick = { uri.openUri("https://brouter.de/brouter-web/") }) { Text("BRouter", style = MaterialTheme.typography.labelSmall) }
             }
@@ -671,6 +720,7 @@ private fun StopEditor(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Остановки маршрута") },
+        containerColor = Card,
         text = {
             Column(
                 Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
@@ -723,16 +773,16 @@ private fun Choice(label: String, selected: Boolean, floating: Boolean = false, 
         onClick = onClick,
         modifier = Modifier.heightIn(min = 44.dp).semantics { this.selected = selected },
         color = when {
-            selected && floating -> Indigo
-            selected -> BlueWash
-            floating -> White
-            else -> Color(0xFFEEF1F7)
+            selected -> Lime
+            floating -> Card
+            else -> Paper
         },
-        shape = RoundedCornerShape(14.dp),
-        shadowElevation = if (floating) 3.dp else 0.dp,
+        shape = CircleShape,
+        border = BorderStroke(1.dp, if (selected) Color(0xFFABBF79) else Rule),
+        shadowElevation = if (floating) 2.dp else 0.dp,
     ) {
         Box(Modifier.padding(horizontal = 11.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-            Text(label, color = if (selected && floating) White else if (selected) Indigo else Ink,
+            Text(label, color = if (selected) Forest else Ink,
                 style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
         }
     }
