@@ -1,6 +1,6 @@
 # Данные о достопримечательностях
 
-Приложение использует [восемь встроенных записей](../app/src/main/java/ru/piterkronstadt/guide/data/GuidePlaces.kt). Координаты обозначают места для отображения на карте. Маршрутизатор привязывает их к доступной дорожной или пешеходной сети.
+Приложение использует [десять встроенных записей](../app/src/main/java/ru/piterkronstadt/guide/data/GuidePlaces.kt). Координаты обозначают места для отображения на карте. Маршрутизатор привязывает их к доступной дорожной или пешеходной сети.
 
 | Место | Источник | Дата сверки |
 | --- | --- | --- |
@@ -12,5 +12,7 @@
 | Казанский собор | [Паломническая энциклопедия](https://azbyka.ru/palomnik/Казанский_собор), [координаты](https://experience.tripster.ru/sights/9014-kazanskij-sobor/) | 28.11.2026 |
 | Петровский парк | [Музей истории Кронштадта](https://www.visitkronshtadt.ru/petrpark), [координаты](https://tur-ray.ru/kronshtadt-attractions.html) | 28.11.2026 |
 | Гостиный двор | [Адрес и координаты](https://www.tourister.ru/world/europe/russia/city/kronshtadt/placeofinterest/28660) | 28.11.2026 |
+| Музей истории религии | [Культура.РФ](https://www.culture.ru/institutes/10348/gosudarstvennyi-muzei-istorii-religii), [координаты](https://www.tourister.ru/world/europe/russia/city/saint_petersburg/museum/12527) | 30.11.2026 |
+| Музей истории Кронштадта | [Музей истории Кронштадта](https://visitkronshtadt.ru/muzey-istorii-kronshtadta-yakornaya-ploschad-2a), [координаты](https://tripse.ru/excursions/russia/kronshtadt/sight-muzei-istorii-kronshtadta-4674) | 30.11.2026 |
 
 Требования к полному каталогу описаны в документе 02, а перенос в Room — в документе 03 из папки [docs](../docs).

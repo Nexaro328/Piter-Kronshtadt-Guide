@@ -15,6 +15,9 @@ data class Place(
     val address: String,
     val description: String,
     val point: MapPoint,
+    val visitMinutes: Int,
+    val covered: Boolean = false,
+    val garden: Boolean = false,
 )
 
 // These are map markers. The router snaps each point to its road or footpath network.
@@ -27,6 +30,7 @@ val guidePlaces = listOf(
         address = "Дворцовая площадь",
         description = "Площадь перед Зимним дворцом с Александровской колонной в центре.",
         point = MapPoint(59.9398, 30.3146),
+        visitMinutes = 15,
     ),
     Place(
         id = "saint-isaacs-cathedral",
@@ -36,6 +40,8 @@ val guidePlaces = listOf(
         address = "Исаакиевская площадь, 4",
         description = "Собор с мозаиками, монументальным куполом и смотровой площадкой на колоннаде.",
         point = MapPoint(59.9344057, 30.3062299),
+        visitMinutes = 30,
+        covered = true,
     ),
     Place(
         id = "bronze-horseman",
@@ -45,6 +51,7 @@ val guidePlaces = listOf(
         address = "Сенатская площадь",
         description = "Конный памятник Петру I на Сенатской площади у Невы.",
         point = MapPoint(59.93640, 30.30220),
+        visitMinutes = 10,
     ),
     Place(
         id = "kazan-cathedral",
@@ -54,6 +61,8 @@ val guidePlaces = listOf(
         address = "Казанская площадь, 2",
         description = "Собор на Невском проспекте с полукруглой колоннадой, выходящей на проспект.",
         point = MapPoint(59.93446, 30.32464),
+        visitMinutes = 25,
+        covered = true,
     ),
     Place(
         id = "naval-cathedral",
@@ -63,6 +72,8 @@ val guidePlaces = listOf(
         address = "Якорная площадь, 1",
         description = "Собор на Якорной площади, посвящённый памяти российских моряков.",
         point = MapPoint(59.9911, 29.7781),
+        visitMinutes = 25,
+        covered = true,
     ),
     Place(
         id = "kronstadt-summer-garden",
@@ -72,6 +83,8 @@ val guidePlaces = listOf(
         address = "Петровская улица",
         description = "Исторический сад Кронштадта. Его главная аллея проходит по линии первой улицы города.",
         point = MapPoint(59.987506, 29.776821),
+        visitMinutes = 20,
+        garden = true,
     ),
     Place(
         id = "kronstadt-petrovsky-park",
@@ -81,6 +94,8 @@ val guidePlaces = listOf(
         address = "Макаровская улица",
         description = "Парк у Петровской пристани с памятником Петру I.",
         point = MapPoint(59.98698, 29.76877),
+        visitMinutes = 20,
+        garden = true,
     ),
     Place(
         id = "kronstadt-gostiny-dvor",
@@ -90,5 +105,28 @@ val guidePlaces = listOf(
         address = "проспект Ленина, 16",
         description = "Исторические торговые ряды, занимающие квартал рядом с Андреевским сквером.",
         point = MapPoint(59.99689, 29.76706),
+        visitMinutes = 12,
+    ),
+    Place(
+        id = "museum-history-religion",
+        name = "Музей истории религии",
+        shortName = "Музей религии",
+        area = GuideArea.PETERSBURG,
+        address = "Почтамтская улица, 14",
+        description = "Музей с коллекциями по истории религий и традиций разных народов.",
+        point = MapPoint(59.9317332, 30.3013031),
+        visitMinutes = 45,
+        covered = true,
+    ),
+    Place(
+        id = "kronstadt-history-museum",
+        name = "Музей истории Кронштадта",
+        shortName = "Музей Кронштадта",
+        area = GuideArea.KRONSTADT,
+        address = "Якорная площадь, 2А",
+        description = "В здании на Якорной площади рассказывают о трёх веках истории города.",
+        point = MapPoint(59.992032, 29.781259),
+        visitMinutes = 40,
+        covered = true,
     ),
 )

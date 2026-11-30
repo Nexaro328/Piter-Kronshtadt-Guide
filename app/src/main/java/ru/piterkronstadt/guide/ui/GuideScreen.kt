@@ -36,6 +36,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,6 +84,8 @@ import ru.piterkronstadt.guide.data.MapPoint
 import ru.piterkronstadt.guide.data.Place
 import ru.piterkronstadt.guide.data.RouteClient
 import ru.piterkronstadt.guide.data.RouteException
+import ru.piterkronstadt.guide.data.TourPlanner
+import ru.piterkronstadt.guide.data.TourPreferences
 import ru.piterkronstadt.guide.data.TravelMode
 import ru.piterkronstadt.guide.data.guidePlaces
 
@@ -129,10 +132,21 @@ sealed interface LocationState {
 
 private data class RouteStart(val label: String, val point: MapPoint, val area: GuideArea? = null)
 
+private data class GuidedTour(
+    val title: String,
+    val totalMinutes: Int,
+    val visitAndPauseMinutes: Int,
+    val preferences: TourPreferences,
+)
+
 private sealed interface RouteState {
     data object Idle : RouteState
     data object Loading : RouteState
-    data class Ready(val route: GuideRoute, val origin: MapPoint) : RouteState
+    data class Ready(
+        val route: GuideRoute,
+        val origin: MapPoint,
+        val tour: GuidedTour? = null,
+    ) : RouteState
     data class Error(val message: String) : RouteState
 }
 
@@ -150,6 +164,8 @@ internal fun GuideScreen(
     var kronstadtStops by rememberSaveable { mutableStateOf(ArrayList(cityTour(GuideArea.KRONSTADT))) }
     var useDeviceStart by remember { mutableStateOf(true) }
     var waitingForLocation by remember { mutableStateOf(false) }
+    var pendingPreferences by remember { mutableStateOf<TourPreferences?>(null) }
+    var lastPreferences by rememberSaveable { mutableStateOf(TourPreferences()) }
     var startOverride by remember { mutableStateOf<RouteStart?>(null) }
     var picking by remember { mutableStateOf(false) }
     var route by remember { mutableStateOf<RouteState>(RouteState.Idle) }
@@ -175,6 +191,7 @@ internal fun GuideScreen(
 
     fun clearRoute() {
         waitingForLocation = false
+        pendingPreferences = null
         job?.cancel()
         job = null
         route = RouteState.Idle
@@ -190,13 +207,17 @@ internal fun GuideScreen(
         selectedPlaceId = newPlace.id
     }
 
-    fun changeStops(ids: List<String>) {
-        clearRoute()
+    fun setStops(ids: List<String>) {
         if (area == GuideArea.PETERSBURG) {
             petersburgStops = ArrayList(ids)
         } else {
             kronstadtStops = ArrayList(ids)
         }
+    }
+
+    fun changeStops(ids: List<String>) {
+        clearRoute()
+        setStops(ids)
     }
 
     fun chooseStart(origin: RouteStart) {
@@ -213,25 +234,67 @@ internal fun GuideScreen(
         picking = false
     }
 
-    fun buildRoute(origin: RouteStart) {
+    fun buildRoute(origin: RouteStart, preferences: TourPreferences?) {
         if (mode == TravelMode.WALKING && origin.area != null && origin.area != area) {
             route = RouteState.Error("Для пешего маршрута выберите старт в том же городе.")
             return
         }
-        val points = listOf(origin.point) + itinerary.map { it.point }.filterNot { it == origin.point }
-        if (points.size < 2) {
+        val plan = preferences?.let { TourPlanner.suggest(area, origin.point, mode, it) }
+        if (preferences != null && plan == null) {
+            route = RouteState.Error("Подходящего маршрута на это время нет. Увеличьте время или выберите старт ближе.")
+            return
+        }
+        val initialStops = (plan?.stops ?: itinerary).filterNot { it.point == origin.point }
+        if (initialStops.isEmpty()) {
             route = RouteState.Error("Добавьте хотя бы одну остановку после старта.")
             return
         }
+        val travelMode = mode
         route = RouteState.Loading
         job = scope.launch {
             try {
-                val result = RouteClient.load(points, mode)
-                route = RouteState.Ready(result, origin.point)
+                var chosenStops = initialStops
+                var points = listOf(origin.point) + chosenStops.map(Place::point)
+                var result = RouteClient.load(points, travelMode)
+                val summary = if (plan != null) {
+                    var minutes = TourPlanner.totalMinutes(result.seconds, chosenStops, travelMode, preferences)
+                    // One shorter retry accounts for detours that the local estimate could not see.
+                    if (minutes > preferences.availableMinutes && chosenStops.size > 1) {
+                        chosenStops = chosenStops.dropLast(1)
+                        points = listOf(origin.point) + chosenStops.map(Place::point)
+                        result = RouteClient.load(points, travelMode)
+                        minutes = TourPlanner.totalMinutes(result.seconds, chosenStops, travelMode, preferences)
+                    }
+                    if (minutes > preferences.availableMinutes) {
+                        route = RouteState.Error("По дорогам маршрут займёт около ${tourDuration(minutes)}. Увеличьте время или выберите старт ближе.")
+                        return@launch
+                    }
+                    setStops(chosenStops.map(Place::id))
+                    selectedPlaceId = chosenStops.first().id
+                    GuidedTour(
+                        plan.title, minutes,
+                        TourPlanner.visitAndPauseMinutes(chosenStops, travelMode, preferences),
+                        preferences,
+                    )
+                } else {
+                    null
+                }
+                route = RouteState.Ready(result, origin.point, summary)
                 camera = MapCamera.Fit(result.line + points, ++cameraRevision)
             } catch (error: RouteException) {
                 route = RouteState.Error(error.message.orEmpty())
             }
+        }
+    }
+
+    fun requestRoute(preferences: TourPreferences?) {
+        clearRoute()
+        if (useDeviceStart) {
+            pendingPreferences = preferences
+            waitingForLocation = true
+            onLocate()
+        } else {
+            start?.let { buildRoute(it, preferences) }
         }
     }
 
@@ -251,9 +314,11 @@ internal fun GuideScreen(
 
     LaunchedEffect(locationState, waitingForLocation) {
         if (!waitingForLocation || locationState == LocationState.Loading) return@LaunchedEffect
+        val preferences = pendingPreferences
         waitingForLocation = false
+        pendingPreferences = null
         when (locationState) {
-            is LocationState.Found -> buildRoute(RouteStart("Моё местоположение", locationState.point))
+            is LocationState.Found -> buildRoute(RouteStart("Моё местоположение", locationState.point), preferences)
             LocationState.PermissionDenied -> route = RouteState.Error(
                 "Разрешите геолокацию или выберите другой старт.",
             )
@@ -305,6 +370,7 @@ internal fun GuideScreen(
             startLabel = if (useDeviceStart) "Моё местоположение" else start?.label,
             useDeviceStart = useDeviceStart,
             waitingForLocation = waitingForLocation,
+            tourPreferences = lastPreferences,
             mode = mode,
             route = route,
             picking = picking,
@@ -329,15 +395,11 @@ internal fun GuideScreen(
                     mode = it
                 }
             },
-            onRoute = {
-                if (useDeviceStart) {
-                    clearRoute()
-                    waitingForLocation = true
-                    onLocate()
-                } else {
-                    start?.let(::buildRoute)
-                }
+            onSuggest = {
+                lastPreferences = it
+                requestRoute(it)
             },
+            onRoute = { requestRoute(readyRoute?.tour?.preferences) },
         )
     }
 
@@ -543,6 +605,7 @@ private fun RoutePanel(
     startLabel: String?,
     useDeviceStart: Boolean,
     waitingForLocation: Boolean,
+    tourPreferences: TourPreferences,
     mode: TravelMode,
     route: RouteState,
     picking: Boolean,
@@ -555,10 +618,25 @@ private fun RoutePanel(
     onDeviceStart: () -> Unit,
     onPick: () -> Unit,
     onMode: (TravelMode) -> Unit,
+    onSuggest: (TourPreferences) -> Unit,
     onRoute: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     var editingStops by remember(place.area) { mutableStateOf(false) }
+    var choosingTour by remember(place.area) { mutableStateOf(false) }
+    if (choosingTour) {
+        TourPreferencesDialog(
+            initial = tourPreferences,
+            areaLabel = place.area.label,
+            modeLabel = mode.label,
+            usesLocation = useDeviceStart,
+            onDismiss = { choosingTour = false },
+            onApply = {
+                choosingTour = false
+                onSuggest(it)
+            },
+        )
+    }
     if (editingStops) {
         StopEditor(
             stops = stops,
@@ -681,13 +759,24 @@ private fun RoutePanel(
         }
         val status = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         when (route) {
-            is RouteState.Ready -> Row(
+            is RouteState.Ready -> Column(
                 status.fillMaxWidth().background(Sage, RoundedCornerShape(15.dp)).padding(start = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(routeSummary(route.route), Modifier.weight(1f), color = Pine,
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                TextButton(onClick = { uri.openUri("https://brouter.de/brouter-web/") }) { Text("BRouter", style = MaterialTheme.typography.labelSmall) }
+                route.tour?.let { tour ->
+                    Column(Modifier.padding(top = 9.dp, end = 12.dp)) {
+                        Text(tour.title, color = Forest, style = MaterialTheme.typography.titleMedium)
+                        Text("Всего ≈ ${tourDuration(tour.totalMinutes)} с осмотром и паузами",
+                            color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val travelMinutes = route.tour?.let { it.totalMinutes - it.visitAndPauseMinutes }
+                    Text(routeSummary(route.route, travelMinutes), Modifier.weight(1f), color = Pine,
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { uri.openUri("https://brouter.de/brouter-web/") }) {
+                        Text("BRouter", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             }
             is RouteState.Error -> Text(route.message, status, color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall)
@@ -698,12 +787,23 @@ private fun RoutePanel(
             is RouteState.Ready -> "Перестроить маршрут"
             else -> "Построить маршрут"
         }
-        Button(
-            onClick = onRoute,
-            enabled = hasStops && startLabel != null && !picking && !waitingForLocation && route != RouteState.Loading,
-            modifier = status.fillMaxWidth().heightIn(min = 49.dp),
-            shape = RoundedCornerShape(15.dp),
-        ) { Text(label, fontWeight = FontWeight.SemiBold) }
+        val canRoute = startLabel != null && !picking && !waitingForLocation && route != RouteState.Loading
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(
+                onClick = { choosingTour = true },
+                enabled = canRoute,
+                modifier = Modifier.heightIn(min = 49.dp),
+                shape = RoundedCornerShape(15.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+            ) { Text("Подобрать") }
+            Button(
+                onClick = onRoute,
+                enabled = hasStops && canRoute,
+                modifier = status.weight(1f).heightIn(min = 49.dp),
+                shape = RoundedCornerShape(15.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            ) { Text(label, fontWeight = FontWeight.SemiBold) }
+        }
     }
 }
 
@@ -790,9 +890,9 @@ private fun Choice(label: String, selected: Boolean, floating: Boolean = false, 
 
 private fun Place.asStart() = RouteStart(name, point, area)
 
-private fun routeSummary(route: GuideRoute): String {
-    val minutes = (route.seconds / 60).roundToInt().coerceAtLeast(1)
-    val time = if (minutes >= 60) "${minutes / 60} ч ${minutes % 60} мин" else "$minutes мин"
+private fun routeSummary(route: GuideRoute, adjustedMinutes: Int? = null): String {
+    val minutes = adjustedMinutes ?: (route.seconds / 60).roundToInt().coerceAtLeast(1)
+    val time = tourDuration(minutes)
     val distance = if (route.meters < 1000) "${route.meters.roundToInt()} м" else "${number(route.meters / 1000, 1)} км"
     return "$distance  ·  ≈ $time"
 }
