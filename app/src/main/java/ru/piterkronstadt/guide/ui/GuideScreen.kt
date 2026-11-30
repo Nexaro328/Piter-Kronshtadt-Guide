@@ -89,28 +89,33 @@ import ru.piterkronstadt.guide.data.TourPreferences
 import ru.piterkronstadt.guide.data.TravelMode
 import ru.piterkronstadt.guide.data.guidePlaces
 
-private val Forest = Color(0xFF16392E)
-private val Pine = Color(0xFF235943)
-private val Ink = Color(0xFF1C3128)
-private val Muted = Color(0xFF4D6357)
-private val Paper = Color(0xFFF1F4EB)
-private val Card = Color(0xFFFFFEF8)
-private val Lime = Color(0xFFD7EAA5)
-private val Sage = Color(0xFFE5EDDA)
-private val Rule = Color(0xFFD2DFD0)
+private val Navy = Color(0xFF142B45)
+private val RouteBlue = Color(0xFF245DA3)
+private val Ink = Color(0xFF172B41)
+private val Muted = Color(0xFF4D5E73)
+private val Paper = Color(0xFFF8F5EF)
+private val Card = Color(0xFFFFFDF8)
+private val Sand = Color(0xFFEBD5AC)
+private val Mist = Color(0xFFE6EDF5)
+private val Rule = Color(0xFFD5DDE8)
 private val White = Color.White
 private val Theme = lightColorScheme(
-    primary = Pine,
+    primary = RouteBlue,
     onPrimary = White,
-    primaryContainer = Lime,
-    onPrimaryContainer = Forest,
+    primaryContainer = Sand,
+    onPrimaryContainer = Navy,
     background = Paper,
     onBackground = Ink,
     surface = Card,
+    surfaceContainerLow = Paper,
+    surfaceContainer = Card,
+    surfaceContainerHigh = Paper,
+    surfaceContainerHighest = Mist,
+    surfaceTint = RouteBlue,
     onSurface = Ink,
-    surfaceVariant = Sage,
+    surfaceVariant = Mist,
     onSurfaceVariant = Muted,
-    outline = Color(0xFF769082),
+    outline = Color(0xFF75859A),
     outlineVariant = Rule,
 )
 
@@ -433,7 +438,7 @@ internal fun GuideScreen(
 @Composable
 private fun GuideHeader() {
     Row(
-        Modifier.fillMaxWidth().background(Forest)
+        Modifier.fillMaxWidth().background(Navy)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             .padding(horizontal = 18.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -443,7 +448,7 @@ private fun GuideHeader() {
         Image(
             painterResource(R.drawable.nevsky_course_mark),
             contentDescription = null,
-            modifier = Modifier.size(48.dp).clip(iconShape).border(1.dp, Color(0xFF789280), iconShape),
+            modifier = Modifier.size(48.dp).clip(iconShape).border(1.dp, Color(0xFF6E859E), iconShape),
         )
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -453,7 +458,7 @@ private fun GuideHeader() {
                 fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.Bold,
             )
-            Text("Петербург и Кронштадт", color = Color(0xFFD0DEC8), style = MaterialTheme.typography.labelMedium)
+            Text("Петербург и Кронштадт", color = Color(0xFFD6E0EC), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -478,7 +483,7 @@ private fun MapPanel(
     val mapShape = RoundedCornerShape(24.dp)
     Box(
         modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-            .clip(mapShape).background(Sage).border(1.dp, Rule, mapShape),
+            .clip(mapShape).background(Mist).border(1.dp, Rule, mapShape),
     ) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize(), update = { view ->
             view.onPlaceSelected = onPlace
@@ -530,7 +535,7 @@ private fun MapPanel(
             ZoomButton("+", "Приблизить карту") { mapView.zoomBy(1.0) }
             val loadingLocation = locationState == LocationState.Loading
             Surface(
-                onClick = onLocate, enabled = !loadingLocation, color = Lime, shadowElevation = 3.dp,
+                onClick = onLocate, enabled = !loadingLocation, color = Sand, shadowElevation = 3.dp,
                 shape = CircleShape,
                 modifier = Modifier.size(48.dp).semantics { contentDescription = "Моё местоположение" },
             ) {
@@ -541,11 +546,11 @@ private fun MapPanel(
                         Canvas(Modifier.size(24.dp)) {
                             val radius = size.minDimension * .3f
                             val stroke = 1.8.dp.toPx()
-                            drawCircle(Pine, radius, style = Stroke(stroke))
-                            drawCircle(Pine, size.minDimension * .11f)
+                            drawCircle(RouteBlue, radius, style = Stroke(stroke))
+                            drawCircle(RouteBlue, size.minDimension * .11f)
                             val axes = listOf(Offset(0f, 1f), Offset(0f, -1f), Offset(1f, 0f), Offset(-1f, 0f))
                             for (axis in axes) {
-                                drawLine(Pine, center + axis * radius, center + axis * (size.minDimension * .48f), stroke)
+                                drawLine(RouteBlue, center + axis * radius, center + axis * (size.minDimension * .48f), stroke)
                             }
                         }
                     }
@@ -566,7 +571,7 @@ private fun ZoomButton(symbol: String, label: String, onClick: () -> Unit) {
         shadowElevation = 2.dp,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(symbol, color = Pine, style = MaterialTheme.typography.titleLarge)
+            Text(symbol, color = RouteBlue, style = MaterialTheme.typography.titleLarge)
         }
     }
 }
@@ -696,13 +701,13 @@ private fun RoutePanel(
                 ) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Box(Modifier.size(9.dp).background(Pine, CircleShape))
+                        Box(Modifier.size(9.dp).background(Color(0xFFB58343), CircleShape))
                         Column(Modifier.weight(1f)) {
                             Text("Старт", color = Muted, style = MaterialTheme.typography.labelSmall)
                             Text(startLabel ?: "Выбрать точку", fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.bodyMedium)
                         }
-                        Text("Изменить", color = Pine, style = MaterialTheme.typography.labelMedium)
+                        Text("Изменить", color = RouteBlue, style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.heightIn(max = 310.dp)) {
@@ -750,7 +755,7 @@ private fun RoutePanel(
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
-                Text("Изменить", color = Pine, style = MaterialTheme.typography.labelMedium)
+                Text("Изменить", color = RouteBlue, style = MaterialTheme.typography.labelMedium)
             }
         }
         if (useDeviceStart) {
@@ -760,18 +765,18 @@ private fun RoutePanel(
         val status = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         when (route) {
             is RouteState.Ready -> Column(
-                status.fillMaxWidth().background(Sage, RoundedCornerShape(15.dp)).padding(start = 12.dp),
+                status.fillMaxWidth().background(Mist, RoundedCornerShape(15.dp)).padding(start = 12.dp),
             ) {
                 route.tour?.let { tour ->
                     Column(Modifier.padding(top = 9.dp, end = 12.dp)) {
-                        Text(tour.title, color = Forest, style = MaterialTheme.typography.titleMedium)
+                        Text(tour.title, color = Navy, style = MaterialTheme.typography.titleMedium)
                         Text("Всего ≈ ${tourDuration(tour.totalMinutes)} с осмотром и паузами",
                             color = Muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val travelMinutes = route.tour?.let { it.totalMinutes - it.visitAndPauseMinutes }
-                    Text(routeSummary(route.route, travelMinutes), Modifier.weight(1f), color = Pine,
+                    Text(routeSummary(route.route, travelMinutes), Modifier.weight(1f), color = RouteBlue,
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     TextButton(onClick = { uri.openUri("https://brouter.de/brouter-web/") }) {
                         Text("BRouter", style = MaterialTheme.typography.labelSmall)
@@ -873,16 +878,16 @@ private fun Choice(label: String, selected: Boolean, floating: Boolean = false, 
         onClick = onClick,
         modifier = Modifier.heightIn(min = 44.dp).semantics { this.selected = selected },
         color = when {
-            selected -> Lime
+            selected -> Sand
             floating -> Card
             else -> Paper
         },
         shape = CircleShape,
-        border = BorderStroke(1.dp, if (selected) Color(0xFFABBF79) else Rule),
+        border = BorderStroke(1.dp, if (selected) Color(0xFFC7A674) else Rule),
         shadowElevation = if (floating) 2.dp else 0.dp,
     ) {
         Box(Modifier.padding(horizontal = 11.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-            Text(label, color = if (selected) Forest else Ink,
+            Text(label, color = if (selected) Navy else Ink,
                 style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
         }
     }
