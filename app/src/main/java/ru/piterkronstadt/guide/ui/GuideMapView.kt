@@ -74,7 +74,7 @@ internal class GuideMapView(context: Context) : MapView(
     private var camera: MapCamera? = null
     private var cameraApplied = false
     private var styleAttempt = 0
-    private var styleName = "liberty"
+    private var styleName = "positron"
 
     fun initialize() {
         addOnDidFailLoadingMapListener {
@@ -202,7 +202,7 @@ internal class GuideMapView(context: Context) : MapView(
 
         style.addLayer(routeLayer("district-borders", Color.rgb(135, 72, 96), 2.6f, DISTRICTS_SOURCE))
         style.addLayer(routeLayer("route-outline", Color.WHITE, 9f))
-        style.addLayer(routeLayer("route-line", Color.rgb(36, 93, 163), 5.5f))
+        style.addLayer(routeLayer("route-line", Color.rgb(69, 94, 116), 5.5f))
         TransitKind.entries.forEach {
             val source = transitSource(it)
             style.addLayer(routeLayer("$source-outline", Color.WHITE, 9f, source))
@@ -211,24 +211,24 @@ internal class GuideMapView(context: Context) : MapView(
             val source = transitSource(it)
             style.addLayer(routeLayer("$source-line", it.color, if (it == TransitKind.WALK) 4f else 6f, source))
         }
-        style.addLayer(dotLayer("transit-target-pin", TRANSIT_TARGET, Color.rgb(166, 91, 50), 8f))
+        style.addLayer(dotLayer("transit-target-pin", TRANSIT_TARGET, Color.rgb(145, 94, 68), 8f))
         val clustered = Expression.has("point_count")
         val single = Expression.not(clustered)
-        style.addLayer(dotLayer(CLUSTERS_LAYER, GUIDE_POINTS, Color.rgb(36, 93, 163), 18f).withFilter(clustered))
+        style.addLayer(dotLayer(CLUSTERS_LAYER, GUIDE_POINTS, Color.rgb(69, 94, 116), 18f).withFilter(clustered))
         style.addLayer(SymbolLayer("guide-cluster-label", GUIDE_POINTS).withFilter(clustered).withProperties(
             PropertyFactory.textField(Expression.toString(Expression.get("point_count"))),
             PropertyFactory.textSize(13f),
             PropertyFactory.textColor(Color.WHITE),
             PropertyFactory.textAllowOverlap(true),
         ))
-        style.addLayer(dotLayer(PLACES_LAYER, GUIDE_POINTS, Color.rgb(105, 120, 137), 12f).withFilter(single))
+        style.addLayer(dotLayer(PLACES_LAYER, GUIDE_POINTS, Color.rgb(105, 120, 137), 9f).withFilter(single))
         style.addLayer(markerCenter("guide-place-centers", GUIDE_POINTS).withFilter(single))
         style.addLayer(dotLayer(STOPS_LAYER, STOPS_SOURCE, Color.rgb(39, 76, 117), 12f))
         style.addLayer(markerCenter("guide-stop-centers", STOPS_SOURCE))
-        style.addLayer(dotLayer(SELECTED_LAYER, SELECTED_SOURCE, Color.rgb(166, 91, 50), 15f))
+        style.addLayer(dotLayer(SELECTED_LAYER, SELECTED_SOURCE, Color.rgb(145, 94, 68), 15f))
         style.addLayer(markerCenter("guide-destination-center", SELECTED_SOURCE))
         style.addLayer(dotLayer("route-start", START_SOURCE, Color.rgb(181, 131, 67), 7f))
-        style.addLayer(dotLayer("device-position", DEVICE_SOURCE, Color.rgb(21, 126, 193), 7f))
+        style.addLayer(dotLayer("device-position", DEVICE_SOURCE, Color.rgb(71, 107, 133), 7f))
         currentStyle = style
         renderContent()
     }

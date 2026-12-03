@@ -11,7 +11,6 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -87,7 +86,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -102,7 +100,6 @@ import ru.piterkronstadt.guide.data.CatalogRepository
 import ru.piterkronstadt.guide.data.DistrictCatalog
 import ru.piterkronstadt.guide.data.GuideArea
 import ru.piterkronstadt.guide.data.GuideCatalog
-import ru.piterkronstadt.guide.data.LENINGRAD_REGION
 import ru.piterkronstadt.guide.data.GuideRoute
 import ru.piterkronstadt.guide.data.MapPoint
 import ru.piterkronstadt.guide.data.MeasuredTour
@@ -119,19 +116,21 @@ import ru.piterkronstadt.guide.data.TransitClient
 import ru.piterkronstadt.guide.data.TransitJourney
 import ru.piterkronstadt.guide.data.transitMapsUrl
 
-private val Navy = Color(0xFF142B45)
-private val RouteBlue = Color(0xFF245DA3)
-private val Ink = Color(0xFF172B41)
-private val Muted = Color(0xFF4D5E73)
-private val Paper = Color(0xFFF8F5EF)
-private val Card = Color(0xFFFFFDF8)
-private val Sand = Color(0xFFEBD5AC)
-private val Mist = Color(0xFFE6EDF5)
-private val Rule = Color(0xFFD5DDE8)
+private val Navy = Color(0xFF303C47)
+private val RouteBlue = Color(0xFF455E74)
+private val Ink = Color(0xFF2A343D)
+private val Muted = Color(0xFF52606A)
+private val Paper = Color(0xFFF5F3EF)
+private val Card = Color(0xFFFCFAF7)
+private val Sand = Color(0xFFE7DFD1)
+private val Mist = Color(0xFFEAEFF1)
+private val Rule = Color(0xFFDDDCD7)
 private val White = Color.White
 private val LightTheme = lightColorScheme(
     primary = RouteBlue,
     onPrimary = White,
+    secondaryContainer = Mist,
+    onSecondaryContainer = Navy,
     primaryContainer = Sand,
     onPrimaryContainer = Navy,
     background = Paper,
@@ -150,13 +149,14 @@ private val LightTheme = lightColorScheme(
 )
 
 private val DarkTheme = darkColorScheme(
-    primary = Color(0xFFA8CCFA), onPrimary = Color(0xFF0F3053),
-    primaryContainer = Color(0xFFEECE98), onPrimaryContainer = Color(0xFF30230E),
-    background = Color(0xFF101D2D), onBackground = Color(0xFFF0EAE0),
-    surface = Color(0xFF16263A), onSurface = Color(0xFFF0EAE0),
-    surfaceContainer = Color(0xFF1E3046), surfaceContainerLow = Color(0xFF192A3E),
-    surfaceVariant = Color(0xFF253952), onSurfaceVariant = Color(0xFFCBD6E5),
-    outline = Color(0xFF94A2B6), outlineVariant = Color(0xFF495C73),
+    primary = Color(0xFFB9C9D8), onPrimary = Color(0xFF263744),
+    secondaryContainer = Color(0xFF3B4955), onSecondaryContainer = Color(0xFFDDE7EF),
+    primaryContainer = Color(0xFFD7C8B2), onPrimaryContainer = Color(0xFF352C23),
+    background = Color(0xFF191E24), onBackground = Color(0xFFF3EEE7),
+    surface = Color(0xFF242A31), onSurface = Color(0xFFF3EEE7),
+    surfaceContainer = Color(0xFF2B323A), surfaceContainerLow = Color(0xFF20262D),
+    surfaceVariant = Color(0xFF333D46), onSurfaceVariant = Color(0xFFCDD3D7),
+    outline = Color(0xFF94A2B6), outlineVariant = Color(0xFF495059),
 )
 
 private val uiAccent: Color @Composable get() = MaterialTheme.colorScheme.primary
@@ -229,7 +229,7 @@ internal fun GuideScreen(
     var planner by rememberSaveable { mutableStateOf(false) }
     var placeFilters by rememberSaveable { mutableStateOf(PlaceFilters()) }
     var showingPlaceFilters by remember { mutableStateOf(false) }
-    var basemap by remember { mutableStateOf(settings.getString("basemap", "liberty") ?: "liberty") }
+    var basemap by remember { mutableStateOf(settings.getString("basemap", "positron") ?: "positron") }
     val favorites by remember(repository) { repository.favorites }.collectAsState(emptyList())
     val savedRoutes by remember(repository) { repository.savedRoutes }.collectAsState(emptyList())
     val sheet = rememberBottomSheetScaffoldState()
@@ -532,7 +532,7 @@ internal fun GuideScreen(
             status = mapStatus,
             area = area,
             locationState = locationState,
-            areas = catalog.areas,
+            onRegions = { showingAreas = true },
             basemap = basemap,
             onBasemap = {
                 basemap = it
@@ -540,7 +540,6 @@ internal fun GuideScreen(
             },
             districtFilterActive = activeFilter != null,
             onDistricts = { showingDistricts = true },
-            onArea = ::chooseArea,
             onPlace = { id ->
                 guidePlaces.firstOrNull { it.id == id }?.let {
                     choosePlace(it)
@@ -607,7 +606,6 @@ internal fun GuideScreen(
             mode = mode,
             route = route,
             picking = picking,
-            onPlace = { choosePlace(it); goTo(it.point, 15.0) },
             onStart = ::chooseStart,
             onAddStop = { changeStops(stopIds + it.id) },
             onRemoveStop = { changeStops(stopIds - it.id) },
@@ -733,7 +731,12 @@ internal fun GuideScreen(
                         } else {
                             BottomSheetScaffold(
                                 scaffoldState = sheet,
-                                sheetPeekHeight = 94.dp,
+                                sheetPeekHeight = 78.dp,
+                                sheetTonalElevation = 0.dp,
+                                sheetDragHandle = {
+                                    Box(Modifier.padding(top = 8.dp, bottom = 5.dp).size(28.dp, 3.dp)
+                                        .background(uiRule, CircleShape))
+                                },
                                 sheetContainerColor = uiCard,
                                 sheetContent = {
                                     if (picking) Text("Выберите точку на карте", Modifier.padding(horizontal = 18.dp))
@@ -743,19 +746,21 @@ internal fun GuideScreen(
                                         if (collapsed) {
                                             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                                 verticalAlignment = Alignment.CenterVertically) {
-                                                Text(if (planner) "Маршрут" else if (place in visibleOnMap) place.name else "Выберите место",
-                                                    Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(
+                                                    if (planner) "Параметры маршрута" else if (place in visibleOnMap) place.name else "Выберите место",
+                                                    Modifier.weight(1f).clickable { scope.launch { sheet.bottomSheetState.expand() } }
+                                                        .padding(vertical = 8.dp),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                )
                                                 TextButton(onClick = ::openPlanner) { Text("Маршрут") }
-                                                TextButton(onClick = { scope.launch { sheet.bottomSheetState.expand() } }) {
-                                                    Text("↑")
-                                                }
                                             }
                                         }
                                         panel(Modifier.fillMaxWidth().heightIn(max = panelHeight), false)
                                     }
                                 },
                             ) {
-                                map(Modifier.fillMaxSize().padding(bottom = 94.dp))
+                                map(Modifier.fillMaxSize().padding(bottom = 78.dp))
                             }
                         }
                         if (search.isNotBlank()) {
@@ -817,12 +822,11 @@ private fun MapPanel(
     status: MapStatus,
     area: GuideArea,
     locationState: LocationState,
-    areas: List<GuideArea>,
+    onRegions: () -> Unit,
     basemap: String,
     onBasemap: (String) -> Unit,
     districtFilterActive: Boolean,
     onDistricts: () -> Unit,
-    onArea: (GuideArea) -> Unit,
     onPlace: (String) -> Unit,
     onStart: (MapPoint) -> Unit,
     onCancel: () -> Unit,
@@ -830,10 +834,10 @@ private fun MapPanel(
     onOpenAppSettings: () -> Unit,
     onOpenLocationSettings: () -> Unit,
 ) {
-    val mapShape = RoundedCornerShape(24.dp)
+    val mapShape = RoundedCornerShape(18.dp)
     Box(
-        modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-            .clip(mapShape).background(uiMist).border(1.dp, uiRule, mapShape),
+        modifier.padding(horizontal = 6.dp)
+            .clip(mapShape).background(uiMist),
     ) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize(), update = { view ->
             view.onPlaceSelected = onPlace
@@ -843,13 +847,12 @@ private fun MapPanel(
 
         Row(
             Modifier.align(Alignment.TopStart).horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            var regionMenu by remember { mutableStateOf(false) }
-            val inRegion = area.regionId == LENINGRAD_REGION && !districtFilterActive
             var layerMenu by remember { mutableStateOf(false) }
-            Choice("Районы", selected = districtFilterActive, floating = true, onClick = onDistricts)
+            Choice(if (districtFilterActive) "Районы Петербурга" else area.label,
+                selected = false, floating = true, onClick = onRegions)
             Box {
                 Choice("Слои", selected = false, floating = true, onClick = { layerMenu = true })
                 DropdownMenu(expanded = layerMenu, onDismissRequest = { layerMenu = false }) {
@@ -861,20 +864,6 @@ private fun MapPanel(
                     DropdownMenuItem(text = { Text("Границы районов") },
                         onClick = { layerMenu = false; onDistricts() })
                 }
-            }
-            Box {
-                Choice(if (inRegion) area.label else "Ленобласть", selected = inRegion, floating = true,
-                    onClick = { regionMenu = true })
-                DropdownMenu(expanded = regionMenu, onDismissRequest = { regionMenu = false },
-                    modifier = Modifier.heightIn(max = 400.dp)) {
-                    areas.filter { it.regionId == LENINGRAD_REGION }.forEach { option ->
-                        DropdownMenuItem(text = { Text(option.label) }, onClick = { regionMenu = false; onArea(option) })
-                    }
-                }
-            }
-            areas.filter { it.regionId != LENINGRAD_REGION }.forEach { option ->
-                Choice(option.label, selected = !districtFilterActive && option == area, floating = true,
-                    onClick = { onArea(option) })
             }
         }
 
@@ -891,7 +880,7 @@ private fun MapPanel(
             Surface(
                 modifier = Modifier.align(Alignment.TopCenter).padding(start = 14.dp, end = 14.dp, top = 65.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
-                color = uiCard, shape = RoundedCornerShape(15.dp), shadowElevation = 4.dp,
+                color = uiCard, shape = RoundedCornerShape(15.dp), shadowElevation = 2.dp,
             ) {
                 Row(
                     Modifier.padding(start = 12.dp, end = if (notice.second == null) 12.dp else 2.dp).heightIn(min = 34.dp),
@@ -908,11 +897,9 @@ private fun MapPanel(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ZoomButton("−", "Отдалить карту") { mapView.zoomBy(-1.0) }
-            ZoomButton("+", "Приблизить карту") { mapView.zoomBy(1.0) }
             val loadingLocation = locationState == LocationState.Loading
             Surface(
-                onClick = onLocate, enabled = !loadingLocation, color = Sand, shadowElevation = 3.dp,
+                onClick = onLocate, enabled = !loadingLocation, color = uiCard, shadowElevation = 2.dp,
                 shape = CircleShape,
                 modifier = Modifier.size(48.dp).semantics { contentDescription = "Моё местоположение" },
             ) {
@@ -920,7 +907,7 @@ private fun MapPanel(
                     if (loadingLocation) {
                         CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.dp)
                     } else {
-                        val locationInk = Navy
+                        val locationInk = uiAccent
                         Canvas(Modifier.size(24.dp)) {
                             val radius = size.minDimension * .3f
                             val stroke = 1.8.dp.toPx()
@@ -936,21 +923,6 @@ private fun MapPanel(
             }
         }
         Attribution(Modifier.align(Alignment.BottomStart))
-    }
-}
-
-@Composable
-private fun ZoomButton(symbol: String, label: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.size(44.dp).semantics { contentDescription = label },
-        color = uiCard,
-        shape = CircleShape,
-        shadowElevation = 2.dp,
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(symbol, color = uiAccent, style = MaterialTheme.typography.titleLarge)
-        }
     }
 }
 
@@ -1005,7 +977,6 @@ private fun RoutePanel(
     mode: TravelMode,
     route: RouteState,
     picking: Boolean,
-    onPlace: (Place) -> Unit,
     onStart: (RouteStart) -> Unit,
     onAddStop: (Place) -> Unit,
     onRemoveStop: (Place) -> Unit,
@@ -1054,9 +1025,7 @@ private fun RoutePanel(
     }
     val uri = LocalUriHandler.current
     Column(
-        modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)
-            .clip(RoundedCornerShape(24.dp)).background(uiCard)
-            .border(1.dp, uiRule, RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        modifier.background(uiCard).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Column(
@@ -1065,24 +1034,20 @@ private fun RoutePanel(
         ) scrollContent@{
             if (planner && selection != null) TourOptionsPanel(selection, onSelectTour)
             if (planner && transit != null) TransitJourneyPanel(transit)
-            if (districtScopeLabel != null) {
-                Text(districtScopeLabel, color = uiInk, style = MaterialTheme.typography.titleSmall)
-            }
-            if (!planner) key(area, districtScopeLabel) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (candidate in areaPlaces) {
-                        Choice(candidate.shortName, selected = candidate.id == place?.id, onClick = { onPlace(candidate) })
-                    }
-                }
-            }
+
             if (!planner && place != null) Column(
-                Modifier.fillMaxWidth().background(uiPaper, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 if (loadPhoto) CatalogPhoto(place.photoUrl, place.name)
-                Text(place.name, style = MaterialTheme.typography.headlineSmall,
-                    fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(place.name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold)
+                    IconButton(onClick = onFavorite) {
+                        Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            if (favorite) "Убрать из избранного" else "Добавить в избранное")
+                    }
+                }
                 if (place.address != place.name) {
                     Text(place.address, style = MaterialTheme.typography.bodyMedium, color = uiMuted)
                 }
@@ -1093,35 +1058,43 @@ private fun RoutePanel(
                 Text(place.description, style = MaterialTheme.typography.bodyMedium)
                 place.hours?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 place.price?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    place.photoUrl?.let { url ->
-                        TextButton(onClick = { uri.openUri(url) }) { Text("Фото и лицензия") }
-                    }
-                    TextButton(onClick = { uri.openUri(place.officialSource ?: place.source) }) { Text("Источник") }
-                }
                 if (device != null) Text(locationDetails(device, place), style = MaterialTheme.typography.labelSmall, color = uiMuted)
-                Button(onClick = onRouteToPlace, modifier = Modifier.fillMaxWidth()) { Text("Построить маршрут") }
-                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    if (place.point != startPoint) {
-                        TextButton(enabled = place !in stops, onClick = { onAddStop(place) }) {
-                            Text(if (place in stops) "В прогулке" else "Добавить в прогулку")
+                var more by remember(place.id) { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onRouteToPlace, modifier = Modifier.weight(1f)) { Text("Построить маршрут") }
+                    Box {
+                        TextButton(onClick = { more = true }) { Text("Ещё") }
+                        DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                            if (place.point != startPoint) {
+                                DropdownMenuItem(
+                                    enabled = place !in stops,
+                                    text = { Text(if (place in stops) "В прогулке" else "Добавить в прогулку") },
+                                    onClick = { more = false; onAddStop(place) },
+                                )
+                            }
+                            DropdownMenuItem(text = { Text("Открыть в навигаторе") }, onClick = {
+                                more = false
+                                uri.openUri("https://yandex.ru/maps/?rtext=~${place.point.latitude},${place.point.longitude}&mode=routes")
+                            })
+                            place.photoUrl?.let { url ->
+                                DropdownMenuItem(text = { Text("Фото и лицензия") }, onClick = { more = false; uri.openUri(url) })
+                            }
+                            DropdownMenuItem(text = { Text("Источник") }, onClick = {
+                                more = false
+                                uri.openUri(place.officialSource ?: place.source)
+                            })
                         }
                     }
-                    IconButton(onClick = onFavorite) {
-                        Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            if (favorite) "Убрать из избранного" else "Добавить в избранное")
-                    }
-                    TextButton(onClick = {
-                        uri.openUri("https://yandex.ru/maps/?rtext=~${place.point.latitude},${place.point.longitude}&mode=routes")
-                    }) { Text("Навигатор") }
                 }
+
             } else if (!planner) {
-                Text("Для выбранных районов и темы пока нет мест.", color = uiMuted,
+                Text("Выберите место на карте или в поиске.", color = uiMuted,
                     style = MaterialTheme.typography.bodySmall)
             }
             if (!planner) return@scrollContent
-            Text("Планирование", style = MaterialTheme.typography.titleLarge)
-            TextButton(onClick = onPickArea) { Text("1. ${districtScopeLabel ?: area.label}") }
+            Text("Маршрут", style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = onPickArea) { Text(districtScopeLabel ?: area.label) }
             HorizontalDivider(color = uiRule)
 
             Box {
@@ -1133,7 +1106,7 @@ private fun RoutePanel(
                         horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         Box(Modifier.size(9.dp).background(Color(0xFFB58343), CircleShape))
                         Column(Modifier.weight(1f)) {
-                            Text("2. Старт", color = uiMuted, style = MaterialTheme.typography.labelSmall)
+                            Text("Старт", color = uiMuted, style = MaterialTheme.typography.labelSmall)
                             Text(startLabel ?: "Выбрать точку", fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.bodyMedium)
                         }
@@ -1162,7 +1135,7 @@ private fun RoutePanel(
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("3. Способ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Способ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 for (option in TravelMode.entries) {
                     val label = if (option == TravelMode.TRANSIT) "Транспорт" else option.label
                     Choice(label, selected = option == mode, onClick = { onMode(option) })
@@ -1261,7 +1234,7 @@ private fun RoutePanel(
                 modifier = Modifier.heightIn(min = 49.dp),
                 shape = RoundedCornerShape(15.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
-            ) { Text("4. Параметры") }
+            ) { Text("Подбор") }
             Button(
                 onClick = onRoute,
                 enabled = hasStops && canRoute,
@@ -1282,7 +1255,7 @@ private fun TourOptionsPanel(selection: TourSelection, onSelect: (Int) -> Unit) 
         Modifier.fillMaxWidth().background(uiMist, RoundedCornerShape(15.dp)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Text("5. Варианты прогулки · ${selection.options.size}",
+        Text("Варианты прогулки · ${selection.options.size}",
             color = uiInk, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         if (selection.options.size > 1) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1290,7 +1263,7 @@ private fun TourOptionsPanel(selection: TourSelection, onSelect: (Int) -> Unit) 
                     val chosen = index == selection.selectedIndex
                     Surface(onClick = { onSelect(index) },
                         modifier = Modifier.widthIn(min = 142.dp, max = 210.dp).semantics { selected = chosen },
-                        color = if (chosen) Sand else uiCard, contentColor = if (chosen) Color(0xFF142B45) else uiInk,
+                        color = if (chosen) MaterialTheme.colorScheme.primaryContainer else uiCard, contentColor = if (chosen) MaterialTheme.colorScheme.onPrimaryContainer else uiInk,
                         shape = RoundedCornerShape(13.dp), border = BorderStroke(1.dp, uiRule)) {
                         Column(Modifier.padding(10.dp)) {
                             Text(candidate.kinds.firstOrNull()?.label ?: candidate.tour.candidate.title,
@@ -1407,16 +1380,16 @@ private fun Choice(label: String, selected: Boolean, floating: Boolean = false, 
         onClick = onClick,
         modifier = Modifier.heightIn(min = 44.dp).semantics { this.selected = selected },
         color = when {
-            selected -> Sand
+            selected -> MaterialTheme.colorScheme.primaryContainer
             floating -> uiCard
             else -> uiPaper
         },
         shape = CircleShape,
-        border = BorderStroke(1.dp, if (selected) Color(0xFFC7A674) else uiRule),
+        border = if (floating) null else BorderStroke(1.dp, uiRule),
         shadowElevation = if (floating) 2.dp else 0.dp,
     ) {
         Box(Modifier.padding(horizontal = 11.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-            Text(label, color = if (selected) Navy else uiInk,
+            Text(label, color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else uiInk,
                 style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
         }
     }

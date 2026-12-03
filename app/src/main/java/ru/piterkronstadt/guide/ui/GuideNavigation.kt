@@ -33,7 +33,7 @@ internal enum class GuideAppearance(val label: String) {
 internal fun CatalogSearch(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     OutlinedTextField(
         value, onChange, modifier, singleLine = true,
-        placeholder = { Text("Название, адрес или район") },
+        placeholder = { Text("Поиск мест") },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Поиск мест") },
         trailingIcon = if (value.isBlank()) null else {
             { IconButton(onClick = { onChange("") }) { Icon(Icons.Default.Clear, "Очистить поиск") } }
@@ -110,7 +110,7 @@ internal fun GuideSettings(appearance: GuideAppearance, onAppearance: (GuideAppe
 
 @Composable
 internal fun GuideNavigation(tab: GuideTab, onTab: (GuideTab) -> Unit) {
-    NavigationBar {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
         GuideTab.entries.forEach { item ->
             NavigationBarItem(selected = tab == item, onClick = { onTab(item) },
                 icon = { Icon(item.icon, contentDescription = if (item == tab) null else item.label) },
