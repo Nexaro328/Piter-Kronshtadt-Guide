@@ -24,6 +24,8 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import ru.piterkronstadt.guide.data.MapPoint
 import ru.piterkronstadt.guide.data.Place
+import ru.piterkronstadt.guide.data.TransitKind
+import ru.piterkronstadt.guide.data.TransitLeg
 import ru.piterkronstadt.guide.data.guidePlaces
 
 internal enum class MapStatus { Loading, Ready, Unavailable }
@@ -34,7 +36,11 @@ internal data class MapContent(
     val start: MapPoint?,
     val device: MapPoint?,
     val route: List<MapPoint>,
-    val pickingStart: Boolean,
+    val pointPrompt: String?,
+    val districtBoundaries: List<Feature> = emptyList(),
+    val visiblePlaceIds: Set<String>? = null,
+    val transitLegs: List<TransitLeg> = emptyList(),
+    val transitTarget: MapPoint? = null,
 )
 
 internal sealed interface MapCamera {
@@ -151,7 +157,7 @@ internal class GuideMapView(context: Context) : MapView(
     }
 
     private fun onTap(active: MapLibreMap, position: LatLng): Boolean {
-        if (content?.pickingStart == true) {
+        if (content?.pointPrompt != null) {
             onStartSelected(MapPoint(position.latitude, position.longitude))
             return true
         }
@@ -168,13 +174,26 @@ internal class GuideMapView(context: Context) : MapView(
     private fun installLayers(style: Style) {
         style.addSource(GeoJsonSource(ROUTE_SOURCE))
         style.addSource(GeoJsonSource(GUIDE_POINTS))
+        style.addSource(GeoJsonSource(DISTRICTS_SOURCE))
+        style.addSource(GeoJsonSource(TRANSIT_TARGET))
+        TransitKind.entries.forEach { style.addSource(GeoJsonSource(transitSource(it))) }
         style.addSource(GeoJsonSource(SELECTED_SOURCE))
         style.addSource(GeoJsonSource(STOPS_SOURCE))
         style.addSource(GeoJsonSource(START_SOURCE))
         style.addSource(GeoJsonSource(DEVICE_SOURCE))
 
+        style.addLayer(routeLayer("district-borders", Color.rgb(135, 72, 96), 2.6f, DISTRICTS_SOURCE))
         style.addLayer(routeLayer("route-outline", Color.WHITE, 9f))
         style.addLayer(routeLayer("route-line", Color.rgb(36, 93, 163), 5.5f))
+        TransitKind.entries.forEach {
+            val source = transitSource(it)
+            style.addLayer(routeLayer("$source-outline", Color.WHITE, 9f, source))
+        }
+        TransitKind.entries.forEach {
+            val source = transitSource(it)
+            style.addLayer(routeLayer("$source-line", it.color, if (it == TransitKind.WALK) 4f else 6f, source))
+        }
+        style.addLayer(dotLayer("transit-target-pin", TRANSIT_TARGET, Color.rgb(166, 91, 50), 8f))
         style.addLayer(dotLayer(PLACES_LAYER, GUIDE_POINTS, Color.rgb(105, 120, 137), 12f))
         style.addLayer(markerCenter("guide-place-centers", GUIDE_POINTS))
         style.addLayer(dotLayer(STOPS_LAYER, STOPS_SOURCE, Color.rgb(39, 76, 117), 12f))
@@ -190,20 +209,29 @@ internal class GuideMapView(context: Context) : MapView(
     private fun renderContent() {
         val state = content ?: return
         val style = currentStyle ?: return
-        val selected = guidePlaces.first { it.id == state.selectedPlaceId }
-        val (stops, places) = guidePlaces.filterNot { it.id == selected.id }.partition { it.id in state.stopIds }
+        val visible = state.visiblePlaceIds?.let { ids -> guidePlaces.filter { it.id in ids } } ?: guidePlaces
+        val selected = visible.firstOrNull { it.id == state.selectedPlaceId }
+        val (stops, places) = visible.filterNot { it.id == selected?.id }.partition { it.id in state.stopIds }
         fun feature(place: Place) = Feature.fromGeometry(place.point.toGeoPoint()).apply {
             addStringProperty("id", place.id)
         }
-        val route = if (state.route.size >= 2) {
+        val route = if (state.route.size >= 2 && state.transitLegs.isEmpty()) {
             listOf(Feature.fromGeometry(LineString.fromLngLats(state.route.map(MapPoint::toGeoPoint))))
         } else {
             emptyList()
         }
         style.setFeatures(ROUTE_SOURCE, route)
+        style.setFeatures(DISTRICTS_SOURCE, state.districtBoundaries)
+        val legsByKind = state.transitLegs.groupBy(TransitLeg::kind)
+        for (kind in TransitKind.entries) {
+            style.setFeatures(transitSource(kind), legsByKind[kind].orEmpty().map { leg ->
+                Feature.fromGeometry(LineString.fromLngLats(leg.line.map(MapPoint::toGeoPoint)))
+            })
+        }
+        style.setFeatures(TRANSIT_TARGET, listOfNotNull(state.transitTarget?.let { Feature.fromGeometry(it.toGeoPoint()) }))
         style.setFeatures(GUIDE_POINTS, places.map(::feature))
         style.setFeatures(STOPS_SOURCE, stops.map(::feature))
-        style.setFeatures(SELECTED_SOURCE, listOf(feature(selected)))
+        style.setFeatures(SELECTED_SOURCE, listOfNotNull(selected?.let(::feature)))
         style.setFeatures(START_SOURCE, listOfNotNull(state.start?.let { Feature.fromGeometry(it.toGeoPoint()) }))
         style.setFeatures(DEVICE_SOURCE, listOfNotNull(state.device?.let { Feature.fromGeometry(it.toGeoPoint()) }))
     }
@@ -212,7 +240,9 @@ internal class GuideMapView(context: Context) : MapView(
         getSourceAs<GeoJsonSource>(id)?.setGeoJson(FeatureCollection.fromFeatures(features))
     }
 
-    private fun routeLayer(id: String, color: Int, width: Float) = LineLayer(id, ROUTE_SOURCE).withProperties(
+    private fun transitSource(kind: TransitKind) = "transit-${kind.name.lowercase()}"
+
+    private fun routeLayer(id: String, color: Int, width: Float, source: String = ROUTE_SOURCE) = LineLayer(id, source).withProperties(
         PropertyFactory.lineColor(color),
         PropertyFactory.lineWidth(width),
         PropertyFactory.lineCap(LINE_CAP_ROUND),
@@ -239,6 +269,8 @@ internal class GuideMapView(context: Context) : MapView(
 
     private companion object {
         const val GUIDE_POINTS = "guide-points"
+        const val DISTRICTS_SOURCE = "spb-districts"
+        const val TRANSIT_TARGET = "transit-target"
         const val SELECTED_SOURCE = "guide-destination"
         const val ROUTE_SOURCE = "guide-route"
         const val START_SOURCE = "guide-start"

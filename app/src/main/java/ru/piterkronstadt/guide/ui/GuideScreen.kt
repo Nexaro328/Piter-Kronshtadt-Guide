@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -77,16 +78,23 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import ru.piterkronstadt.guide.BuildConfig
 import ru.piterkronstadt.guide.R
+import ru.piterkronstadt.guide.data.DistrictCatalog
 import ru.piterkronstadt.guide.data.GuideArea
 import ru.piterkronstadt.guide.data.GuideRoute
 import ru.piterkronstadt.guide.data.MapPoint
+import ru.piterkronstadt.guide.data.MeasuredTour
 import ru.piterkronstadt.guide.data.Place
 import ru.piterkronstadt.guide.data.RouteClient
 import ru.piterkronstadt.guide.data.RouteException
+import ru.piterkronstadt.guide.data.TourOption
 import ru.piterkronstadt.guide.data.TourPlanner
 import ru.piterkronstadt.guide.data.TourPreferences
 import ru.piterkronstadt.guide.data.TravelMode
+import ru.piterkronstadt.guide.data.TransitClient
+import ru.piterkronstadt.guide.data.TransitJourney
+import ru.piterkronstadt.guide.data.transitMapsUrl
 import ru.piterkronstadt.guide.data.guidePlaces
 
 private val Navy = Color(0xFF142B45)
@@ -137,22 +145,25 @@ sealed interface LocationState {
 
 private data class RouteStart(val label: String, val point: MapPoint, val area: GuideArea? = null)
 
-private data class GuidedTour(
-    val title: String,
-    val totalMinutes: Int,
-    val visitAndPauseMinutes: Int,
+private data class TourSelection(
+    val options: List<TourOption>,
+    val selectedIndex: Int,
     val preferences: TourPreferences,
-)
+    val mode: TravelMode,
+) {
+    val selected get() = options[selectedIndex]
+}
 
 private sealed interface RouteState {
     data object Idle : RouteState
-    data object Loading : RouteState
+    data class Loading(val choosingTour: Boolean) : RouteState
     data class Ready(
         val route: GuideRoute,
         val origin: MapPoint,
-        val tour: GuidedTour? = null,
+        val tours: TourSelection? = null,
+        val transit: TransitJourney? = null,
     ) : RouteState
-    data class Error(val message: String) : RouteState
+    data class Error(val message: String, val transitUrl: String? = null) : RouteState
 }
 
 @Composable
@@ -173,13 +184,27 @@ internal fun GuideScreen(
     var lastPreferences by rememberSaveable { mutableStateOf(TourPreferences()) }
     var startOverride by remember { mutableStateOf<RouteStart?>(null) }
     var picking by remember { mutableStateOf(false) }
+    var pickingTransitTarget by remember { mutableStateOf(false) }
+    var transitTarget by remember { mutableStateOf<MapPoint?>(null) }
+    var filter by remember { mutableStateOf<DistrictFilter?>(null) }
+    var showingDistricts by remember { mutableStateOf(false) }
+    var districtBorders by rememberSaveable { mutableStateOf(false) }
+    var districtStops by remember { mutableStateOf<List<String>>(emptyList()) }
+    val context = LocalContext.current
+    val districts = remember(context) { DistrictCatalog(context.applicationContext) }
     var route by remember { mutableStateOf<RouteState>(RouteState.Idle) }
     var job by remember { mutableStateOf<Job?>(null) }
     var cameraRevision by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val place = guidePlaces.firstOrNull { it.id == selectedPlaceId } ?: guidePlaces.first()
     val area = place.area
-    val areaPlaces = guidePlaces.filter { it.area == area }
+    val activeFilter = filter
+    val areaPlaces = remember(activeFilter, area) {
+        if (activeFilter == null) guidePlaces.filter { it.area == area }
+        else districts.places(activeFilter.ids, activeFilter.theme)
+    }
+    val placeVisible = place in areaPlaces
+    val transitEnd = transitTarget ?: place.takeIf { placeVisible }?.point
     val device = locationState as? LocationState.Found
     val start = if (useDeviceStart) {
         device?.let { RouteStart("Моё местоположение", it.point) }
@@ -188,7 +213,8 @@ internal fun GuideScreen(
     }
     val readyRoute = route as? RouteState.Ready
     val originPoint = readyRoute?.origin ?: start?.point
-    val stopIds = if (area == GuideArea.PETERSBURG) petersburgStops else kronstadtStops
+    val stopIds = if (activeFilter != null) districtStops
+        else if (area == GuideArea.PETERSBURG) petersburgStops else kronstadtStops
     val itinerary = stopIds.mapNotNull { id -> areaPlaces.firstOrNull { it.id == id } }
     val stops = itinerary.filterNot { it.point == originPoint }
     var camera by remember { mutableStateOf<MapCamera>(MapCamera.Focus(area.center, area.zoom)) }
@@ -207,13 +233,16 @@ internal fun GuideScreen(
     }
 
     fun choosePlace(newPlace: Place) {
-        if (newPlace.id == selectedPlaceId) return
-        if (newPlace.area != area) clearRoute()
+        if (newPlace.id == selectedPlaceId && transitTarget == null) return
+        if ((activeFilter == null && newPlace.area != area) || mode == TravelMode.TRANSIT) clearRoute()
+        transitTarget = null
         selectedPlaceId = newPlace.id
     }
 
     fun setStops(ids: List<String>) {
-        if (area == GuideArea.PETERSBURG) {
+        if (activeFilter != null) {
+            districtStops = ids
+        } else if (area == GuideArea.PETERSBURG) {
             petersburgStops = ArrayList(ids)
         } else {
             kronstadtStops = ArrayList(ids)
@@ -239,58 +268,92 @@ internal fun GuideScreen(
         picking = false
     }
 
+    fun showTour(origin: MapPoint, selection: TourSelection) {
+        val tour = selection.selected.tour
+        setStops(tour.candidate.stops.map(Place::id))
+        selectedPlaceId = tour.candidate.stops.first().id
+        route = RouteState.Ready(tour.route, origin, selection)
+        camera = MapCamera.Fit(tour.route.line + origin + tour.candidate.stops.map(Place::point), ++cameraRevision)
+    }
+
+    fun buildTransit(origin: MapPoint, target: MapPoint) {
+        if (origin == target) {
+            route = RouteState.Error("Выберите пункт назначения, отличный от старта.")
+            return
+        }
+        route = RouteState.Loading(choosingTour = false)
+        job = scope.launch {
+            try {
+                val journey = TransitClient.load(BuildConfig.OTP_ENDPOINT, origin, target)
+                route = RouteState.Ready(journey.route, origin, transit = journey)
+                camera = MapCamera.Fit(journey.route.line + origin + target, ++cameraRevision)
+            } catch (error: RouteException) {
+                route = RouteState.Error(error.message.orEmpty(), transitMapsUrl(origin, target))
+            }
+        }
+    }
+
     fun buildRoute(origin: RouteStart, preferences: TourPreferences?) {
-        if (mode == TravelMode.WALKING && origin.area != null && origin.area != area) {
-            route = RouteState.Error("Для пешего маршрута выберите старт в том же городе.")
-            return
-        }
-        val plan = preferences?.let { TourPlanner.suggest(area, origin.point, mode, it) }
-        if (preferences != null && plan == null) {
-            route = RouteState.Error("Подходящего маршрута на это время нет. Увеличьте время или выберите старт ближе.")
-            return
-        }
-        val initialStops = (plan?.stops ?: itinerary).filterNot { it.point == origin.point }
-        if (initialStops.isEmpty()) {
-            route = RouteState.Error("Добавьте хотя бы одну остановку после старта.")
+        if (mode == TravelMode.TRANSIT) {
+            val target = transitEnd
+            if (target == null) route = RouteState.Error("Выберите место или точку назначения на карте.")
+            else buildTransit(origin.point, target)
             return
         }
         val travelMode = mode
-        route = RouteState.Loading
+        if (travelMode == TravelMode.WALKING && origin.area != null && origin.area != area) {
+            route = RouteState.Error("Для пешего маршрута выберите старт в том же городе.")
+            return
+        }
+        val candidates = preferences?.let {
+            TourPlanner.suggest(area, origin.point, travelMode, it, areaPlaces.takeIf { activeFilter != null }, activeFilter?.theme)
+        }
+        val manualStops = itinerary.filterNot { it.point == origin.point }
+        if (candidates?.isEmpty() == true || (preferences == null && manualStops.isEmpty())) {
+            route = RouteState.Error(
+                if (preferences != null) "Подходящего маршрута на это время нет. Увеличьте время или выберите старт ближе."
+                else "Добавьте хотя бы одну остановку после старта.",
+            )
+            return
+        }
+        route = RouteState.Loading(choosingTour = preferences != null)
         job = scope.launch {
             try {
-                var chosenStops = initialStops
-                var points = listOf(origin.point) + chosenStops.map(Place::point)
-                var result = RouteClient.load(points, travelMode)
-                val summary = if (plan != null) {
-                    var minutes = TourPlanner.totalMinutes(result.seconds, chosenStops, travelMode, preferences)
-                    // One shorter retry accounts for detours that the local estimate could not see.
-                    if (minutes > preferences.availableMinutes && chosenStops.size > 1) {
-                        chosenStops = chosenStops.dropLast(1)
-                        points = listOf(origin.point) + chosenStops.map(Place::point)
-                        result = RouteClient.load(points, travelMode)
-                        minutes = TourPlanner.totalMinutes(result.seconds, chosenStops, travelMode, preferences)
-                    }
-                    if (minutes > preferences.availableMinutes) {
-                        route = RouteState.Error("По дорогам маршрут займёт около ${tourDuration(minutes)}. Увеличьте время или выберите старт ближе.")
-                        return@launch
-                    }
-                    setStops(chosenStops.map(Place::id))
-                    selectedPlaceId = chosenStops.first().id
-                    GuidedTour(
-                        plan.title, minutes,
-                        TourPlanner.visitAndPauseMinutes(chosenStops, travelMode, preferences),
-                        preferences,
-                    )
+                if (preferences == null || candidates == null) {
+                    val points = listOf(origin.point) + manualStops.map(Place::point)
+                    val result = RouteClient.load(points, travelMode)
+                    route = RouteState.Ready(result, origin.point)
+                    camera = MapCamera.Fit(result.line + points, ++cameraRevision)
                 } else {
-                    null
+                    val measured = mutableListOf<MeasuredTour>()
+                    var serviceError: RouteException? = null
+                    for (candidate in candidates) {
+                        val points = listOf(origin.point) + candidate.stops.map(Place::point)
+                        val result = try {
+                            RouteClient.load(points, travelMode)
+                        } catch (error: RouteException) {
+                            if (error.noRoute) continue
+                            serviceError = error
+                            break
+                        }
+                        val timing = TourPlanner.timing(result.seconds, candidate.stops, travelMode, preferences)
+                        measured += MeasuredTour(candidate, result, timing)
+                    }
+                    val options = TourPlanner.options(measured, preferences)
+                    if (options.isEmpty()) {
+                        route = RouteState.Error(
+                            serviceError?.message ?: "Подходящего маршрута по дорогам нет. Увеличьте время или выберите старт ближе.",
+                        )
+                    } else {
+                        showTour(origin.point, TourSelection(options, 0, preferences, travelMode))
+                    }
                 }
-                route = RouteState.Ready(result, origin.point, summary)
-                camera = MapCamera.Fit(result.line + points, ++cameraRevision)
             } catch (error: RouteException) {
                 route = RouteState.Error(error.message.orEmpty())
             }
         }
     }
+
 
     fun requestRoute(preferences: TourPreferences?) {
         clearRoute()
@@ -312,7 +375,7 @@ internal fun GuideScreen(
         }
     }
     LaunchedEffect(device) {
-        if (device != null && !waitingForLocation && route != RouteState.Loading) {
+        if (device != null && !waitingForLocation && route !is RouteState.Loading) {
             goTo(device.point, if (device.approximatePermission) 13.0 else 15.5)
         }
     }
@@ -337,27 +400,76 @@ internal fun GuideScreen(
         }
     }
 
+    if (showingDistricts) {
+        DistrictDialog(
+            districts = districts.districts,
+            current = activeFilter ?: DistrictFilter(),
+            showBoundaries = districtBorders,
+            onDismiss = { showingDistricts = false },
+            onApply = { next, borders ->
+                showingDistricts = false
+                districtBorders = borders
+                if (activeFilter != next) {
+                    clearRoute()
+                    transitTarget = null
+                    filter = next
+                    val places = districts.places(next.ids, next.theme)
+                    val focus = start?.point ?: (if (next.ids.isEmpty()) GuideArea.PETERSBURG.center
+                        else places.firstOrNull()?.point ?: GuideArea.PETERSBURG.center)
+                    val itinerary = TourPlanner.nearbyStops(places, focus, 4)
+                    districtStops = itinerary.map(Place::id)
+                    itinerary.firstOrNull()?.let { selectedPlaceId = it.id }
+                    val bounds = districts.selected(next.ids).flatMap { it.bounds }
+                    camera = MapCamera.Fit(bounds, ++cameraRevision)
+                }
+            },
+        )
+    }
+
     val map: @Composable (Modifier) -> Unit = { modifier ->
         MapPanel(
             modifier = modifier,
             mapView = mapView,
             content = MapContent(
-                place.id, stops.map { it.id }.toSet(), originPoint, device?.point,
-                readyRoute?.route?.line.orEmpty(), picking,
+                selectedPlaceId = place.id,
+                stopIds = if (mode == TravelMode.TRANSIT) emptySet() else stops.map(Place::id).toSet(),
+                start = originPoint,
+                device = device?.point,
+                route = readyRoute?.route?.line.orEmpty(),
+                pointPrompt = if (!picking) null else if (pickingTransitTarget)
+                    "Нажмите на карту, чтобы выбрать пункт назначения" else "Нажмите на карту, чтобы выбрать старт",
+                districtBoundaries = if (districtBorders) districts.districts.map { it.boundary } else emptyList(),
+                visiblePlaceIds = activeFilter?.let { areaPlaces.map(Place::id).toSet() },
+                transitLegs = readyRoute?.transit?.legs.orEmpty(),
+                transitTarget = transitTarget.takeIf { mode == TravelMode.TRANSIT },
             ),
             camera = camera,
             status = mapStatus,
             area = area,
             locationState = locationState,
+            districtFilterActive = activeFilter != null,
+            onDistricts = { showingDistricts = true },
             onArea = { selectedArea ->
-                if (selectedArea != area) {
-                    choosePlace(guidePlaces.first { it.area == selectedArea })
+                if (activeFilter != null || selectedArea != area) {
+                    clearRoute()
+                    filter = null
+                    transitTarget = null
+                    selectedPlaceId = guidePlaces.first { it.area == selectedArea }.id
                 }
                 goTo(selectedArea.center, selectedArea.zoom)
             },
             onPlace = { id -> guidePlaces.firstOrNull { it.id == id }?.let(::choosePlace) },
-            onStart = { chooseStart(RouteStart("Точка на карте", it)) },
-            onCancel = { picking = false },
+            onStart = { point ->
+                if (picking && pickingTransitTarget) {
+                    clearRoute()
+                    transitTarget = point
+                    picking = false
+                    pickingTransitTarget = false
+                } else {
+                    chooseStart(RouteStart("Точка на карте", point))
+                }
+            },
+            onCancel = { picking = false; pickingTransitTarget = false },
             onLocate = onLocate,
             onOpenAppSettings = onOpenAppSettings,
             onOpenLocationSettings = onOpenLocationSettings,
@@ -366,10 +478,24 @@ internal fun GuideScreen(
     val panel: @Composable (Modifier) -> Unit = { modifier ->
         RoutePanel(
             modifier = modifier,
-            place = place,
+            place = place.takeIf { placeVisible },
             areaPlaces = areaPlaces,
+            area = area,
+            districtName = districts.districtOf(place)?.name,
+            districtScopeLabel = activeFilter?.let {
+                val scope = if (it.ids.isEmpty()) "Весь Санкт-Петербург"
+                    else districts.selected(it.ids).joinToString(", ") { district -> district.name }
+                listOfNotNull(scope, it.theme?.label).joinToString(" · ")
+            },
+            transitTargetLabel = if (transitTarget != null) "Точка на карте" else place.takeIf { placeVisible }?.name,
+            onPickTransitTarget = {
+                clearRoute()
+                pickingTransitTarget = true
+                picking = true
+            },
             stops = stops,
-            hasStops = if (useDeviceStart) itinerary.isNotEmpty() else stops.isNotEmpty(),
+            hasStops = if (mode == TravelMode.TRANSIT) transitEnd != null
+                else if (useDeviceStart) itinerary.isNotEmpty() else stops.isNotEmpty(),
             startPoint = originPoint,
             device = device,
             startLabel = if (useDeviceStart) "Моё местоположение" else start?.label,
@@ -388,15 +514,23 @@ internal fun GuideScreen(
                 Collections.swap(updated, updated.indexOf(stop.id), updated.indexOf(neighbor.id))
                 changeStops(updated)
             },
-            onResetStops = { changeStops(cityTour(area)) },
+            onResetStops = {
+                val ids = if (activeFilter == null) cityTour(area)
+                    else TourPlanner.nearbyStops(areaPlaces, start?.point ?: place.point, 4).map(Place::id)
+                changeStops(ids)
+            },
             onDeviceStart = ::chooseDeviceStart,
             onPick = {
                 clearRoute()
+                pickingTransitTarget = false
                 picking = true
             },
             onMode = {
                 if (it != mode) {
                     clearRoute()
+                    transitTarget = null
+                    if (pickingTransitTarget) picking = false
+                    pickingTransitTarget = false
                     mode = it
                 }
             },
@@ -404,7 +538,10 @@ internal fun GuideScreen(
                 lastPreferences = it
                 requestRoute(it)
             },
-            onRoute = { requestRoute(readyRoute?.tour?.preferences) },
+            onSelectTour = { index ->
+                readyRoute?.tours?.let { showTour(readyRoute.origin, it.copy(selectedIndex = index)) }
+            },
+            onRoute = { requestRoute(readyRoute?.tours?.preferences) },
         )
     }
 
@@ -472,6 +609,8 @@ private fun MapPanel(
     status: MapStatus,
     area: GuideArea,
     locationState: LocationState,
+    districtFilterActive: Boolean,
+    onDistricts: () -> Unit,
     onArea: (GuideArea) -> Unit,
     onPlace: (String) -> Unit,
     onStart: (MapPoint) -> Unit,
@@ -496,13 +635,14 @@ private fun MapPanel(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Choice("Районы", selected = districtFilterActive, floating = true, onClick = onDistricts)
             GuideArea.entries.forEach { option ->
-                Choice(option.label, selected = option == area, floating = true, onClick = { onArea(option) })
+                Choice(option.label, selected = !districtFilterActive && option == area, floating = true, onClick = { onArea(option) })
             }
         }
 
         val notice = when {
-            content.pickingStart -> "Нажмите на карту, чтобы выбрать старт" to ("Отмена" to onCancel)
+            content.pointPrompt != null -> content.pointPrompt to ("Отмена" to onCancel)
             status == MapStatus.Unavailable -> "Подложка карты не загрузилась" to ("Повторить" to mapView::reload)
             status == MapStatus.Loading -> "Загрузка карты…" to null
             locationState == LocationState.PermissionDenied -> "Доступ к геолокации закрыт" to ("Настройки" to onOpenAppSettings)
@@ -601,8 +741,13 @@ private fun Attribution(modifier: Modifier) {
 @Composable
 private fun RoutePanel(
     modifier: Modifier,
-    place: Place,
+    place: Place?,
     areaPlaces: List<Place>,
+    area: GuideArea,
+    districtName: String?,
+    districtScopeLabel: String?,
+    transitTargetLabel: String?,
+    onPickTransitTarget: () -> Unit,
     stops: List<Place>,
     hasStops: Boolean,
     startPoint: MapPoint?,
@@ -624,15 +769,23 @@ private fun RoutePanel(
     onPick: () -> Unit,
     onMode: (TravelMode) -> Unit,
     onSuggest: (TourPreferences) -> Unit,
+    onSelectTour: (Int) -> Unit,
     onRoute: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    var editingStops by remember(place.area) { mutableStateOf(false) }
-    var choosingTour by remember(place.area) { mutableStateOf(false) }
+    var editingStops by remember(area) { mutableStateOf(false) }
+    var choosingTour by remember(area) { mutableStateOf(false) }
+    val ready = route as? RouteState.Ready
+    val selection = ready?.tours
+    val transit = ready?.transit
+    val panelScroll = rememberScrollState()
+    LaunchedEffect(selection?.options, transit) {
+        if (selection != null || transit != null) panelScroll.scrollTo(0)
+    }
     if (choosingTour) {
         TourPreferencesDialog(
             initial = tourPreferences,
-            areaLabel = place.area.label,
+            areaLabel = districtScopeLabel ?: area.label,
             modeLabel = mode.label,
             usesLocation = useDeviceStart,
             onDismiss = { choosingTour = false },
@@ -661,17 +814,22 @@ private fun RoutePanel(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Column(
-            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            Modifier.weight(1f, fill = false).verticalScroll(panelScroll),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            key(place.area) {
+            if (selection != null) TourOptionsPanel(selection, onSelectTour)
+            if (transit != null) TransitJourneyPanel(transit)
+            if (districtScopeLabel != null) {
+                Text(districtScopeLabel, color = Navy, style = MaterialTheme.typography.titleSmall)
+            }
+            key(area, districtScopeLabel) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (candidate in areaPlaces) {
-                        Choice(candidate.shortName, selected = candidate.id == place.id, onClick = { onPlace(candidate) })
+                        Choice(candidate.shortName, selected = candidate.id == place?.id, onClick = { onPlace(candidate) })
                     }
                 }
             }
-            Column(
+            if (place != null) Column(
                 Modifier.fillMaxWidth().background(Paper, RoundedCornerShape(16.dp))
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -681,18 +839,27 @@ private fun RoutePanel(
                 if (place.address != place.name) {
                     Text(place.address, style = MaterialTheme.typography.bodyMedium, color = Muted)
                 }
+                if (districtName != null) {
+                    Text("$districtName район", color = Muted, style = MaterialTheme.typography.labelSmall)
+                }
                 Text(place.description, style = MaterialTheme.typography.bodySmall)
                 if (device != null) Text(locationDetails(device, place), style = MaterialTheme.typography.labelSmall, color = Muted)
-                if (place.point != startPoint && place !in stops) {
+                if (mode != TravelMode.TRANSIT && place.point != startPoint && place !in stops) {
                     TextButton(onClick = { onAddStop(place) }) { Text("Добавить в маршрут") }
                 }
+            } else {
+                Text("Для выбранных районов и темы пока нет мест.", color = Muted,
+                    style = MaterialTheme.typography.bodySmall)
             }
             HorizontalDivider(color = Rule)
 
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("Маршрут", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                for (option in TravelMode.entries) Choice(option.label, selected = option == mode, onClick = { onMode(option) })
+                for (option in TravelMode.entries) {
+                    val label = if (option == TravelMode.TRANSIT) "Транспорт" else option.label
+                    Choice(label, selected = option == mode, onClick = { onMode(option) })
+                }
             }
             Box {
                 Surface(
@@ -719,7 +886,7 @@ private fun RoutePanel(
                         },
                     )
                     DropdownMenuItem(text = { Text("Выбрать на карте") }, onClick = { menu = false; onPick() })
-                    val otherPlaces = guidePlaces.sortedBy { it.area != place.area }
+                    val otherPlaces = guidePlaces.sortedBy { it.area != area }
                     for (item in otherPlaces) {
                         DropdownMenuItem(text = {
                             Column {
@@ -732,7 +899,22 @@ private fun RoutePanel(
             }
 
         }
-        Surface(
+        if (mode == TravelMode.TRANSIT) {
+            Surface(
+                onClick = onPickTransitTarget, shape = RoundedCornerShape(15.dp), color = White,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), border = BorderStroke(1.dp, Rule),
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Куда · общественный транспорт", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        Text(transitTargetLabel ?: "Выберите место", fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Text("На карте", color = RouteBlue, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        } else Surface(
             onClick = { editingStops = true },
             shape = RoundedCornerShape(15.dp),
             color = White,
@@ -758,43 +940,44 @@ private fun RoutePanel(
                 Text("Изменить", color = RouteBlue, style = MaterialTheme.typography.labelMedium)
             }
         }
-        if (useDeviceStart) {
+        if (useDeviceStart && mode != TravelMode.TRANSIT) {
             Text("BRouter получит координаты старта и остановок.",
                 color = Muted, style = MaterialTheme.typography.bodySmall)
         }
         val status = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         when (route) {
-            is RouteState.Ready -> Column(
+            is RouteState.Ready -> Row(
                 status.fillMaxWidth().background(Mist, RoundedCornerShape(15.dp)).padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                route.tour?.let { tour ->
-                    Column(Modifier.padding(top = 9.dp, end = 12.dp)) {
-                        Text(tour.title, color = Navy, style = MaterialTheme.typography.titleMedium)
-                        Text("Всего ≈ ${tourDuration(tour.totalMinutes)} с осмотром и паузами",
-                            color = Muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val travelMinutes = route.tour?.let { it.totalMinutes - it.visitAndPauseMinutes }
-                    Text(routeSummary(route.route, travelMinutes), Modifier.weight(1f), color = RouteBlue,
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                val tour = route.tours?.selected
+                val summary = if (tour == null) routeSummary(route.route)
+                    else "Всего ≈ ${tourDuration(tour.timing.total)} · ${routeDistance(route.route)}"
+                Text(summary, Modifier.weight(1f), color = RouteBlue,
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (route.transit == null) {
                     TextButton(onClick = { uri.openUri("https://brouter.de/brouter-web/") }) {
                         Text("BRouter", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
-            is RouteState.Error -> Text(route.message, status, color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall)
+
+            is RouteState.Error -> Column(status) {
+                Text(route.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                route.transitUrl?.let { url ->
+                    TextButton(onClick = { uri.openUri(url) }) { Text("Открыть в Яндекс Картах") }
+                }
+            }
             else -> Unit
         }
         val label = if (waitingForLocation) "Определяем местоположение…" else when (route) {
-            RouteState.Loading -> "Строим маршрут…"
+            is RouteState.Loading -> if (route.choosingTour) "Сравниваем маршруты…" else "Строим маршрут…"
             is RouteState.Ready -> "Перестроить маршрут"
             else -> "Построить маршрут"
         }
-        val canRoute = startLabel != null && !picking && !waitingForLocation && route != RouteState.Loading
+        val canRoute = startLabel != null && !picking && !waitingForLocation && route !is RouteState.Loading
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(
+            if (mode != TravelMode.TRANSIT) OutlinedButton(
                 onClick = { choosingTour = true },
                 enabled = canRoute,
                 modifier = Modifier.heightIn(min = 49.dp),
@@ -811,6 +994,47 @@ private fun RoutePanel(
         }
     }
 }
+
+@Composable
+private fun TourOptionsPanel(selection: TourSelection, onSelect: (Int) -> Unit) {
+    val option = selection.selected
+    val timing = option.timing
+    val stops = option.tour.candidate.stops
+    Column(
+        Modifier.fillMaxWidth().background(Mist, RoundedCornerShape(15.dp)).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text("Варианты прогулки · ${selection.options.size}",
+            color = Navy, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        if (selection.options.size > 1) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                selection.options.forEachIndexed { index, candidate ->
+                    Choice(candidate.kinds.firstOrNull()?.label ?: "Вариант ${index + 1}",
+                        selected = index == selection.selectedIndex, onClick = { onSelect(index) })
+                }
+            }
+        }
+        Text(option.tour.candidate.title, color = Navy, style = MaterialTheme.typography.titleMedium)
+        if (option.kinds.isNotEmpty()) {
+            Text(option.kinds.joinToString(" · ") { it.label }, color = RouteBlue,
+                style = MaterialTheme.typography.labelLarge)
+        }
+        Text("${selection.mode.label} · ${routeDistance(option.tour.route)} · остановок: ${stops.size}",
+            color = Navy, style = MaterialTheme.typography.bodyMedium)
+        Text("В движении ≈ ${tourDuration(timing.movement)} · осмотр ≈ ${tourDuration(timing.visits)}",
+            style = MaterialTheme.typography.bodySmall)
+        val pause = if (timing.pauses > 0) " · паузы ≈ ${tourDuration(timing.pauses)}" else ""
+        Text("Всего ≈ ${tourDuration(timing.total)}$pause", fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.bodyMedium)
+        Text(stops.joinToString(" → ") { it.name }, style = MaterialTheme.typography.bodySmall)
+        val benefits = option.kinds.joinToString(" ") { it.benefit }.ifEmpty {
+            if (stops.all(Place::covered)) "Остановки в крытых местах."
+            else "Другой набор остановок в пределах выбранного времени."
+        }
+        Text(benefits, color = Muted, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
 
 @Composable
 private fun StopEditor(
@@ -895,12 +1119,15 @@ private fun Choice(label: String, selected: Boolean, floating: Boolean = false, 
 
 private fun Place.asStart() = RouteStart(name, point, area)
 
-private fun routeSummary(route: GuideRoute, adjustedMinutes: Int? = null): String {
-    val minutes = adjustedMinutes ?: (route.seconds / 60).roundToInt().coerceAtLeast(1)
+private fun routeSummary(route: GuideRoute): String {
+    val minutes = (route.seconds / 60).roundToInt().coerceAtLeast(1)
     val time = tourDuration(minutes)
-    val distance = if (route.meters < 1000) "${route.meters.roundToInt()} м" else "${number(route.meters / 1000, 1)} км"
-    return "$distance  ·  ≈ $time"
+    return "${routeDistance(route)}  ·  ≈ $time"
 }
+
+private fun routeDistance(route: GuideRoute) =
+    if (route.meters < 1000) "${route.meters.roundToInt()} м" else "${number(route.meters / 1000, 1)} км"
+
 
 private fun locationDetails(fix: LocationState.Found, place: Place): String {
     val distances = FloatArray(1)

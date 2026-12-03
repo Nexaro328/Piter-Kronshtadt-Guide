@@ -16,3 +16,8 @@
 | Музей истории Кронштадта | [Музей истории Кронштадта](https://visitkronshtadt.ru/muzey-istorii-kronshtadta-yakornaya-ploschad-2a), [координаты](https://tripse.ru/excursions/russia/kronshtadt/sight-muzei-istorii-kronshtadta-4674) | 30.11.2026 |
 
 Требования к полному каталогу описаны в документе 02, а перенос в Room — в документе 03 из папки [docs](../docs).
+
+
+## Районы и тематические места
+
+Проверено 3 декабря 2026 года. Координаты 16 новых объектов получены из OpenStreetMap, ссылки на объекты указаны в `GuidePlaces.kt`. Принадлежность 26 мест к районам вычисляется по контурам OpenStreetMap из `app/src/main/assets/spb-districts.geojson`. Источники границ и условия использования приведены в [заметке о транспорте и районах](../docs/transport-and-districts.md).

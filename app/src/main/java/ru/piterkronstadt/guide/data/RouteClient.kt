@@ -14,14 +14,15 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
 
-enum class TravelMode(val label: String, val profile: String) {
+enum class TravelMode(val label: String, val profile: String?) {
     WALKING("Пешком", "hiking-beta"),
     DRIVING("На машине", "car-fast"),
+    TRANSIT("Общественный транспорт", null),
 }
 
 data class GuideRoute(val line: List<MapPoint>, val meters: Double, val seconds: Double)
 
-class RouteException(message: String) : IOException(message)
+class RouteException(message: String, val noRoute: Boolean = false) : IOException(message)
 
 object RouteClient {
     private val requestLock = Mutex()
@@ -43,7 +44,7 @@ object RouteClient {
         val coordinates = points.joinToString("%7C") { "${it.longitude},${it.latitude}" }
         val url = URL(
             "https://brouter.de/brouter?lonlats=$coordinates" +
-                "&profile=${mode.profile}&alternativeidx=0&format=geojson",
+                "&profile=${requireNotNull(mode.profile)}&alternativeidx=0&format=geojson",
         )
         val connection = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 8_000
@@ -63,7 +64,7 @@ object RouteClient {
                     error.contains("no track", ignoreCase = true) ||
                     error.contains("not mapped", ignoreCase = true)
                 ) {
-                    throw RouteException("Маршрут не найден. Измените остановки или способ передвижения.")
+                    throw RouteException("Маршрут не найден. Измените остановки или способ передвижения.", noRoute = true)
                 }
                 throw RouteException("Сервис не смог рассчитать маршрут. Попробуйте чуть позже.")
             }
@@ -86,7 +87,7 @@ object RouteClient {
         val track = (0 until features.length()).firstNotNullOfOrNull { index ->
             val feature = features.getJSONObject(index)
             feature.takeIf { it.optJSONObject("geometry")?.optString("type") == "LineString" }
-        } ?: throw RouteException("Маршрут не найден. Попробуйте изменить остановки.")
+        } ?: throw RouteException("Маршрут не найден. Попробуйте изменить остановки.", noRoute = true)
 
         val positions = track.getJSONObject("geometry").getJSONArray("coordinates")
         val points = List(positions.length()) { index ->
@@ -97,7 +98,7 @@ object RouteClient {
         val meters = properties.getDouble("track-length")
         val seconds = properties.getDouble("total-time")
         if (points.size < 2 || !meters.isFinite() || !seconds.isFinite() || meters <= 0 || seconds <= 0) {
-            throw RouteException("Старт и остановки слишком близко. Попробуйте изменить маршрут.")
+            throw RouteException("Старт и остановки слишком близко. Попробуйте изменить маршрут.", noRoute = true)
         }
         return GuideRoute(points, meters, seconds)
     }

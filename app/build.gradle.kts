@@ -6,6 +6,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val otpEndpoint = providers.gradleProperty("nevskyOtpEndpoint").orElse("").get()
+    .replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
+
 android {
     namespace = "ru.piterkronstadt.guide"
     compileSdk = 36
@@ -16,10 +19,12 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "OTP_ENDPOINT", "\"$otpEndpoint\"")
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
