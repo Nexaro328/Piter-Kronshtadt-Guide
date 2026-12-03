@@ -184,7 +184,7 @@ sealed interface LocationState {
     }
 }
 
-private data class RouteStart(val label: String, val point: MapPoint, val area: GuideArea? = null)
+private data class RouteStart(val label: String, val point: MapPoint)
 
 private data class TourSelection(
     val options: List<TourOption>,
@@ -203,6 +203,7 @@ private sealed interface RouteState {
         val origin: MapPoint,
         val tours: TourSelection? = null,
         val transit: TransitJourney? = null,
+        val accessNotice: String? = null,
     ) : RouteState
     data class Error(val message: String, val transitUrl: String? = null) : RouteState
 }
@@ -218,6 +219,7 @@ internal fun GuideScreen(
     onOpenLocationSettings: () -> Unit,
 ) {
     val guidePlaces = catalog.places
+    val oreshek = guidePlaces.firstOrNull { it.id == "osm-r1732012" }
     val appContext = LocalContext.current.applicationContext
     val repository = remember(appContext) { CatalogRepository(appContext) }
     val settings = remember(appContext) { appContext.getSharedPreferences("guide-ui", 0) }
@@ -364,12 +366,20 @@ internal fun GuideScreen(
         picking = false
     }
 
+    fun oreshekAccessNotice(points: List<MapPoint>): String? {
+        val fortress = oreshek ?: return null
+        if (fortress.point !in points) return null
+        val ferry = "К крепости Орешек нужна отдельная переправа. Уточните её работу перед поездкой."
+        return listOfNotNull(ferry, fortress.hours).joinToString(" ")
+    }
+
     fun showTour(origin: MapPoint, selection: TourSelection) {
         val tour = selection.selected.tour
         setStops(tour.candidate.stops.map(Place::id))
         selectedPlaceId = tour.candidate.stops.first().id
-        route = RouteState.Ready(tour.route, origin, selection)
-        camera = MapCamera.Fit(tour.route.line + origin + tour.candidate.stops.map(Place::point), ++cameraRevision)
+        val points = listOf(origin) + tour.candidate.stops.map(Place::point)
+        route = RouteState.Ready(tour.route, origin, selection, accessNotice = oreshekAccessNotice(points))
+        camera = MapCamera.Fit(tour.route.line + points, ++cameraRevision)
     }
 
     fun buildTransit(origin: MapPoint, target: MapPoint) {
@@ -397,17 +407,12 @@ internal fun GuideScreen(
             return
         }
         val travelMode = mode
-        if (travelMode == TravelMode.WALKING && activeFilter == null &&
-            origin.area != null && origin.area != area
-        ) {
-            route = RouteState.Error("Для пешего маршрута выберите старт в том же населённом пункте.")
-            return
-        }
         val candidates = preferences?.let {
             TourPlanner.suggest(area, catalog, origin.point, travelMode, it,
                 areaPlaces.takeIf { activeFilter != null }, activeFilter?.theme)
         }
         val manualStops = itinerary.filterNot { it.point == origin.point }
+        val manuallySelectedPoints = listOf(origin.point) + manualStops.map(Place::point)
         if (candidates?.isEmpty() == true || (preferences == null && manualStops.isEmpty())) {
             route = RouteState.Error(
                 if (preferences != null) "Подходящего маршрута на это время нет. Увеличьте время или выберите старт ближе."
@@ -415,21 +420,29 @@ internal fun GuideScreen(
             )
             return
         }
+        if (travelMode == TravelMode.DRIVING &&
+            (origin.point == oreshek?.point || (preferences == null && oreshek?.point in manuallySelectedPoints))
+        ) {
+            route = RouteState.Error(
+                "Крепость Орешек на острове. На машине можно доехать до пристани, дальше нужна переправа.",
+            )
+            return
+        }
         route = RouteState.Loading(choosingTour = preferences != null)
         job = scope.launch {
             try {
                 if (preferences == null || candidates == null) {
-                    val points = listOf(origin.point) + manualStops.map(Place::point)
-                    val result = RouteClient.load(points, travelMode)
-                    route = RouteState.Ready(result, origin.point)
-                    camera = MapCamera.Fit(result.line + points, ++cameraRevision)
+                    val result = RouteClient.load(appContext, manuallySelectedPoints, travelMode)
+                    route = RouteState.Ready(result, origin.point, accessNotice = oreshekAccessNotice(manuallySelectedPoints))
+                    camera = MapCamera.Fit(result.line + manuallySelectedPoints, ++cameraRevision)
                 } else {
                     val measured = mutableListOf<MeasuredTour>()
                     var serviceError: RouteException? = null
                     for (candidate in candidates) {
                         val points = listOf(origin.point) + candidate.stops.map(Place::point)
+                        if (travelMode == TravelMode.DRIVING && oreshek?.point in points) continue
                         val result = try {
-                            RouteClient.load(points, travelMode)
+                            RouteClient.load(appContext, points, travelMode)
                         } catch (error: RouteException) {
                             if (error.noRoute) continue
                             serviceError = error
@@ -1188,10 +1201,6 @@ private fun RoutePanel(
                 Text("Изменить", color = uiAccent, style = MaterialTheme.typography.labelMedium)
             }
         }
-        if (useDeviceStart && mode != TravelMode.TRANSIT) {
-            Text("BRouter получит координаты старта и остановок.",
-                color = uiMuted, style = MaterialTheme.typography.bodySmall)
-        }
         val status = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         when (route) {
             is RouteState.Ready -> Row(
@@ -1204,8 +1213,12 @@ private fun RoutePanel(
                 Text(summary, Modifier.weight(1f), color = uiAccent,
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 if (route.transit == null) {
-                    TextButton(onClick = { uri.openUri("https://brouter.de/brouter-web/") }) {
-                        Text("BRouter", style = MaterialTheme.typography.labelSmall)
+                    if (route.route.offline) {
+                        Text("Офлайн", Modifier.padding(horizontal = 12.dp, vertical = 16.dp), style = MaterialTheme.typography.labelSmall)
+                    } else {
+                        TextButton(onClick = { uri.openUri("https://brouter.de/brouter-web/") }) {
+                            Text("BRouter", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }
@@ -1217,6 +1230,17 @@ private fun RoutePanel(
                 }
             }
             else -> Unit
+        }
+        if (route is RouteState.Ready) {
+            route.accessNotice?.let { Text(it, color = uiMuted, style = MaterialTheme.typography.bodySmall) }
+            val gap = route.route.offRoadMeters
+            if (gap > 150) {
+                Text(
+                    "Между точкой и ближайшим участком маршрута до $gap м. Этот участок не рассчитан.",
+                    color = uiMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
         if (waitingForLocation || route is RouteState.Loading) {
             androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -1395,7 +1419,7 @@ private fun Choice(label: String, selected: Boolean, floating: Boolean = false, 
     }
 }
 
-private fun Place.asStart() = RouteStart(name, point, area)
+private fun Place.asStart() = RouteStart(name, point)
 
 private fun routeSummary(route: GuideRoute): String {
     val minutes = (route.seconds / 60).roundToInt().coerceAtLeast(1)

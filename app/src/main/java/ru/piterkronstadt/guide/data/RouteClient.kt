@@ -1,11 +1,13 @@
 package ru.piterkronstadt.guide.data
 
+import android.content.Context
 import android.os.SystemClock
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -20,7 +22,13 @@ enum class TravelMode(val label: String, val profile: String?) {
     TRANSIT("Общественный транспорт", null),
 }
 
-data class GuideRoute(val line: List<MapPoint>, val meters: Double, val seconds: Double)
+data class GuideRoute(
+    val line: List<MapPoint>,
+    val meters: Double,
+    val seconds: Double,
+    val offline: Boolean = false,
+    val offRoadMeters: Int = 0,
+)
 
 class RouteException(message: String, val noRoute: Boolean = false) : IOException(message)
 
@@ -34,7 +42,7 @@ object RouteClient {
         override fun sizeOf(key: Key, value: Entry) = 256 + value.route.line.size
     }
 
-    suspend fun load(points: List<MapPoint>, mode: TravelMode): GuideRoute =
+    suspend fun load(context: Context, points: List<MapPoint>, mode: TravelMode): GuideRoute =
         withContext(Dispatchers.IO) {
             requestLock.withLock {
                 val key = Key(points.toList(), mode)
@@ -43,15 +51,35 @@ object RouteClient {
                     if (entry.expiresAt > now) return@withLock entry.route
                     cache.remove(key)
                 }
-                if (now < retryAfter) throw RouteException("Сервис маршрутов занят. Попробуйте чуть позже.")
-                delay((1_000 - (now - lastRequest)).coerceAtLeast(0))
-                ensureActive()
-                lastRequest = SystemClock.elapsedRealtime()
-                request(key.points, mode).also {
-                    cache.put(key, Entry(it, SystemClock.elapsedRealtime() + 30 * 60_000L))
+                require(points.size >= 2 && mode != TravelMode.TRANSIT)
+                val result = if (key.points.all(OfflineRouter::covers)) {
+                    try {
+                        OfflineRouter.load(context.applicationContext, key.points, mode)
+                    } catch (error: RouteException) {
+                        if (error.noRoute) throw error
+                        try {
+                            requestOnline(key)
+                        } catch (remote: RouteException) {
+                            if (remote.noRoute) throw remote
+                            throw error
+                        }
+                    }
+                } else {
+                    requestOnline(key)
                 }
+                cache.put(key, Entry(result, SystemClock.elapsedRealtime() + 30 * 60_000L))
+                result
             }
         }
+
+    private suspend fun requestOnline(key: Key): GuideRoute {
+        val now = SystemClock.elapsedRealtime()
+        if (now < retryAfter) throw RouteException("Сервис маршрутов занят. Попробуйте чуть позже.")
+        delay((1_000 - (now - lastRequest)).coerceAtLeast(0))
+        currentCoroutineContext().ensureActive()
+        lastRequest = SystemClock.elapsedRealtime()
+        return request(key.points, key.mode)
+    }
 
     private fun request(points: List<MapPoint>, mode: TravelMode): GuideRoute {
         require(points.size >= 2)
