@@ -11,6 +11,19 @@ import org.json.JSONObject
 internal class CatalogRepository(context: Context) {
     private val appContext = context.applicationContext
 
+    private val dao get() = database(appContext).catalog()
+    val favorites get() = dao.favorites()
+    val savedRoutes get() = dao.savedRoutes()
+
+    suspend fun setFavorite(id: String, selected: Boolean) {
+        if (selected) dao.addFavorite(FavoriteRow(id, System.currentTimeMillis())) else dao.removeFavorite(id)
+    }
+
+    suspend fun setSavedRoute(id: String, selected: Boolean) {
+        if (selected) dao.saveRoute(SavedRouteRow(id, id, System.currentTimeMillis())) else dao.removeSavedRoute(id)
+    }
+
+
     suspend fun load(): GuideCatalog = withContext(Dispatchers.IO) {
         database(appContext).run {
             val seed = appContext.assets.open("catalog.json").bufferedReader().use { JSONObject(it.readText()) }
@@ -81,7 +94,7 @@ internal class CatalogRepository(context: Context) {
         }
         val stops = dao.stops().groupBy(TourStopRow::routeId)
         val tours = dao.tours().map { row ->
-            CatalogTour(row.settlementId, row.title, stops[row.id].orEmpty().map(TourStopRow::placeId), row.indoor, row.isDefault)
+            CatalogTour(row.id, row.settlementId, row.title, stops[row.id].orEmpty().map(TourStopRow::placeId), row.indoor, row.isDefault)
         }
         check(areas.isNotEmpty() && places.isNotEmpty())
         return GuideCatalog(areas, places, tours)

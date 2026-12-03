@@ -88,6 +88,22 @@ internal data class CatalogRevisionRow(@PrimaryKey val id: Int = 0, val version:
 
 @Dao
 internal interface CatalogDao {
+    @Query("SELECT placeId FROM favorites ORDER BY createdAt DESC")
+    fun favorites(): kotlinx.coroutines.flow.Flow<List<String>>
+
+    @Upsert suspend fun addFavorite(row: FavoriteRow)
+
+    @Query("DELETE FROM favorites WHERE placeId = :placeId")
+    suspend fun removeFavorite(placeId: String)
+
+    @Query("SELECT routeId FROM saved_routes ORDER BY createdAt DESC")
+    fun savedRoutes(): kotlinx.coroutines.flow.Flow<List<String>>
+
+    @Upsert suspend fun saveRoute(row: SavedRouteRow)
+
+    @Query("DELETE FROM saved_routes WHERE id = :id")
+    suspend fun removeSavedRoute(id: String)
+
     @Query("SELECT version FROM catalog_revision WHERE id = 0")
     suspend fun revision(): Int?
 

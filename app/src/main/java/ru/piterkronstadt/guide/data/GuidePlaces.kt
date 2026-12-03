@@ -36,6 +36,7 @@ internal data class Place(
 )
 
 internal data class CatalogTour(
+    val id: String,
     val areaId: String,
     val title: String,
     val stopIds: List<String>,

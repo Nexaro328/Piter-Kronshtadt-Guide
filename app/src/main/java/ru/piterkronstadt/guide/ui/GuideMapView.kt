@@ -12,6 +12,9 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property.LINE_CAP_ROUND
@@ -71,6 +74,7 @@ internal class GuideMapView(context: Context) : MapView(
     private var camera: MapCamera? = null
     private var cameraApplied = false
     private var styleAttempt = 0
+    private var styleName = "liberty"
 
     fun initialize() {
         addOnDidFailLoadingMapListener {
@@ -98,12 +102,18 @@ internal class GuideMapView(context: Context) : MapView(
         active.animateCamera(CameraUpdateFactory.zoomTo(zoom), 250)
     }
 
+    fun setBasemap(style: String) {
+        if (styleName == style) return
+        styleName = style
+        if (map != null) reload()
+    }
+
     fun reload() {
         val active = map ?: return
         val attempt = ++styleAttempt
         currentStyle = null
         reportStatus(MapStatus.Loading)
-        active.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty")) { style ->
+        active.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/$styleName")) { style ->
             if (attempt == styleAttempt) {
                 installLayers(style)
                 reportStatus(MapStatus.Ready)
@@ -164,6 +174,13 @@ internal class GuideMapView(context: Context) : MapView(
         val pixel = active.projection.toScreenLocation(position)
         val touchRadius = 18 * resources.displayMetrics.density
         val target = RectF(pixel.x - touchRadius, pixel.y - touchRadius, pixel.x + touchRadius, pixel.y + touchRadius)
+        val cluster = active.queryRenderedFeatures(target, CLUSTERS_LAYER).firstOrNull()
+        val center = cluster?.geometry() as? Point
+        if (center != null) {
+            val zoom = (active.cameraPosition.zoom + 2.0).coerceAtMost(19.0)
+            active.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(center.latitude(), center.longitude()), zoom), 450)
+            return true
+        }
         val feature = active.queryRenderedFeatures(target, SELECTED_LAYER, STOPS_LAYER, PLACES_LAYER).firstOrNull()
         val id = feature?.getStringProperty("id") ?: return false
         onPlaceSelected(id)
@@ -172,7 +189,8 @@ internal class GuideMapView(context: Context) : MapView(
 
     private fun installLayers(style: Style) {
         style.addSource(GeoJsonSource(ROUTE_SOURCE))
-        style.addSource(GeoJsonSource(GUIDE_POINTS))
+        style.addSource(GeoJsonSource(GUIDE_POINTS, GeoJsonOptions().withCluster(true).withClusterRadius(48)
+            .withClusterMaxZoom(13)))
         style.addSource(GeoJsonSource(DISTRICTS_SOURCE))
         style.addSource(GeoJsonSource(TRANSIT_TARGET))
         TransitKind.entries.forEach { style.addSource(GeoJsonSource(transitSource(it))) }
@@ -193,8 +211,17 @@ internal class GuideMapView(context: Context) : MapView(
             style.addLayer(routeLayer("$source-line", it.color, if (it == TransitKind.WALK) 4f else 6f, source))
         }
         style.addLayer(dotLayer("transit-target-pin", TRANSIT_TARGET, Color.rgb(166, 91, 50), 8f))
-        style.addLayer(dotLayer(PLACES_LAYER, GUIDE_POINTS, Color.rgb(105, 120, 137), 12f))
-        style.addLayer(markerCenter("guide-place-centers", GUIDE_POINTS))
+        val clustered = Expression.has("point_count")
+        val single = Expression.not(clustered)
+        style.addLayer(dotLayer(CLUSTERS_LAYER, GUIDE_POINTS, Color.rgb(36, 93, 163), 18f).withFilter(clustered))
+        style.addLayer(SymbolLayer("guide-cluster-label", GUIDE_POINTS).withFilter(clustered).withProperties(
+            PropertyFactory.textField(Expression.toString(Expression.get("point_count"))),
+            PropertyFactory.textSize(13f),
+            PropertyFactory.textColor(Color.WHITE),
+            PropertyFactory.textAllowOverlap(true),
+        ))
+        style.addLayer(dotLayer(PLACES_LAYER, GUIDE_POINTS, Color.rgb(105, 120, 137), 12f).withFilter(single))
+        style.addLayer(markerCenter("guide-place-centers", GUIDE_POINTS).withFilter(single))
         style.addLayer(dotLayer(STOPS_LAYER, STOPS_SOURCE, Color.rgb(39, 76, 117), 12f))
         style.addLayer(markerCenter("guide-stop-centers", STOPS_SOURCE))
         style.addLayer(dotLayer(SELECTED_LAYER, SELECTED_SOURCE, Color.rgb(166, 91, 50), 15f))
@@ -276,6 +303,7 @@ internal class GuideMapView(context: Context) : MapView(
         const val STOPS_SOURCE = "guide-tour-stops"
         const val STOPS_LAYER = "guide-tour-stop-pins"
         const val DEVICE_SOURCE = "guide-device"
+        const val CLUSTERS_LAYER = "guide-clusters"
         const val PLACES_LAYER = "guide-place-pins"
         const val SELECTED_LAYER = "guide-destination-pin"
         const val FALLBACK_STYLE =
