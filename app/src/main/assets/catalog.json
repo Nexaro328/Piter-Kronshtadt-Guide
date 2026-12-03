@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "regions": [
     {
       "id": "spb",
@@ -662,10 +662,10 @@
       "categoryId": "museum",
       "name": "Музей-усадьба «Пенаты»",
       "shortName": "Пенаты",
-      "address": "Репино",
+      "address": "Репино, Приморское шоссе, 411",
       "description": "Дом и сад художника Ильи Репина в Репине.\n\nВ мемориальном доме сохранился облик мастерской, столовой и веранды Репина.",
-      "latitude": 60.1558595,
-      "longitude": 29.8966068,
+      "latitude": 60.155863,
+      "longitude": 29.8945185,
       "visitMinutes": 50,
       "covered": true,
       "garden": false,
@@ -674,7 +674,7 @@
         "CULTURE",
         "HISTORY"
       ],
-      "source": "https://www.openstreetmap.org/way/160829710",
+      "source": "https://www.openstreetmap.org/node/2101651665",
       "officialSource": "https://artsacademymuseum.org/branches/muzei-usadba-i-e-repina-penaty/"
     },
     {

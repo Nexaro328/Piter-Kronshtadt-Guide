@@ -73,7 +73,14 @@ internal object OfflineRouter {
                     track.getMatchedWaypoint(index)?.radius ?: 0.0
                 }.roundToInt()
                 continuation.resume(
-                    GuideRoute(line, track.distance.toDouble(), track.totalSeconds.toDouble(), true, offRoadMeters),
+                    GuideRoute(
+                        line = line,
+                        meters = track.distance.toDouble(),
+                        seconds = track.totalSeconds.toDouble(),
+                        offline = true,
+                        offRoadMeters = offRoadMeters,
+                        startGapMeters = track.getMatchedWaypoint(0)?.radius?.roundToInt() ?: 0,
+                    ),
                 )
             } catch (error: CancellationException) {
                 continuation.cancel(error)

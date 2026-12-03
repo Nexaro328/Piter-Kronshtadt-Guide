@@ -28,6 +28,7 @@ data class GuideRoute(
     val seconds: Double,
     val offline: Boolean = false,
     val offRoadMeters: Int = 0,
+    val startGapMeters: Int = 0,
 )
 
 class RouteException(message: String, val noRoute: Boolean = false) : IOException(message)

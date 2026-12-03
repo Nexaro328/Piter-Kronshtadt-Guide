@@ -205,7 +205,11 @@ private sealed interface RouteState {
         val transit: TransitJourney? = null,
         val accessNotice: String? = null,
     ) : RouteState
-    data class Error(val message: String, val transitUrl: String? = null) : RouteState
+    data class Error(
+        val message: String,
+        val transitUrl: String? = null,
+        val offerMapStart: Boolean = false,
+    ) : RouteState
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -461,7 +465,7 @@ internal fun GuideScreen(
                     }
                 }
             } catch (error: RouteException) {
-                route = RouteState.Error(error.message.orEmpty())
+                route = RouteState.Error(error.message.orEmpty(), offerMapStart = useDeviceStart)
             }
         }
     }
@@ -1225,6 +1229,9 @@ private fun RoutePanel(
 
             is RouteState.Error -> Column(status) {
                 Text(route.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                if (route.offerMapStart) {
+                    TextButton(onClick = onPick) { Text("Выбрать старт на карте") }
+                }
                 route.transitUrl?.let { url ->
                     TextButton(onClick = { uri.openUri(url) }) { Text("Открыть в Яндекс Картах") }
                 }
@@ -1233,8 +1240,18 @@ private fun RoutePanel(
         }
         if (route is RouteState.Ready) {
             route.accessNotice?.let { Text(it, color = uiMuted, style = MaterialTheme.typography.bodySmall) }
+            val startGap = route.route.startGapMeters
+            val showLocationGap = useDeviceStart && startGap > 150
+            if (showLocationGap) {
+                Text(
+                    "От метки GPS до начала маршрута $startGap м. Этот участок не рассчитан.",
+                    color = uiMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(onClick = onPick) { Text("Выбрать старт на карте") }
+            }
             val gap = route.route.offRoadMeters
-            if (gap > 150) {
+            if (gap > 150 && (!showLocationGap || gap > startGap)) {
                 Text(
                     "Между точкой и ближайшим участком маршрута до $gap м. Этот участок не рассчитан.",
                     color = uiMuted,
