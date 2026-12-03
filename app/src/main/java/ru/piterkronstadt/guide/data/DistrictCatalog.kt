@@ -47,20 +47,21 @@ internal data class GuideDistrict(val id: String, val name: String, val boundary
     }
 }
 
-internal class DistrictCatalog(context: Context) {
+internal class DistrictCatalog(context: Context, places: List<Place>) {
     val districts = context.assets.open("spb-districts.geojson").bufferedReader().use { reader ->
         FeatureCollection.fromJson(reader.readText()).features().orEmpty().map { feature ->
             GuideDistrict(feature.getStringProperty("id"), feature.getStringProperty("name"), feature)
         }
     }
 
-    private val byPlace = guidePlaces.associate { place ->
+    private val cityPlaces = places.filter { it.area.regionId == PETERSBURG_REGION }
+    private val byPlace = cityPlaces.associate { place ->
         place.id to districts.firstOrNull { it.contains(place.point) }
     }
 
     fun districtOf(place: Place): GuideDistrict? = byPlace[place.id]
 
-    fun places(ids: Set<String>, theme: TourTheme?): List<Place> = guidePlaces.filter { place ->
+    fun places(ids: Set<String>, theme: TourTheme?): List<Place> = cityPlaces.filter { place ->
         (ids.isEmpty() || districtOf(place)?.id in ids) && (theme == null || theme in place.themes)
     }
 

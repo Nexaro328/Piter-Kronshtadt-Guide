@@ -60,55 +60,40 @@ internal data class TourOption(val tour: MeasuredTour, val kinds: List<TourKind>
 private fun TourTiming.withRest(stops: Int) = copy(pauses = pauses + 5 * stops)
 
 internal object TourPlanner {
-    private data class Pattern(
-        val area: GuideArea,
-        val title: String,
-        val ids: List<String>,
-        val indoor: Boolean = false,
-    )
-
-    private val patterns = listOf(
-        Pattern(GuideArea.PETERSBURG, "От Невы к Невскому", listOf(
-            "bronze-horseman", "saint-isaacs-cathedral", "palace-square", "kazan-cathedral",
-        )),
-        Pattern(GuideArea.PETERSBURG, "Под сводами Петербурга", listOf(
-            "museum-history-religion", "saint-isaacs-cathedral", "kazan-cathedral",
-        ), indoor = true),
-        Pattern(GuideArea.KRONSTADT, "Площади и сады Кронштадта", listOf(
-            "kronstadt-gostiny-dvor", "naval-cathedral", "kronstadt-summer-garden", "kronstadt-petrovsky-park",
-        )),
-        Pattern(GuideArea.KRONSTADT, "Кронштадт под крышей", listOf(
-            "naval-cathedral", "kronstadt-history-museum",
-        ), indoor = true),
-    )
+    private data class Pattern(val title: String, val stops: List<Place>)
 
     private data class Ranked<T>(val value: T, val stops: List<Place>, val meters: Double, val timing: TourTiming)
 
     fun suggest(
         area: GuideArea,
+        catalog: GuideCatalog,
         origin: MapPoint,
         mode: TravelMode,
         preferences: TourPreferences,
         scopePlaces: List<Place>? = null,
         theme: TourTheme? = null,
     ): List<TourCandidate> {
-        val placesById = guidePlaces.associateBy(Place::id)
+        val placesById = catalog.places.associateBy(Place::id)
         val candidates = mutableListOf<Ranked<TourCandidate>>()
-        val cityPatterns = if (scopePlaces == null) {
-            patterns.filter { it.area == area && (preferences.weather != TourWeather.WET || it.indoor) }
+        val wet = preferences.weather == TourWeather.WET
+        val available = scopePlaces ?: catalog.places.filter { it.area.id == area.id }
+        val eligible = available.filter { it.point != origin && (!wet || it.covered) }
+        val title = theme?.label ?: if (scopePlaces == null) "Прогулка · ${area.label}" else "Прогулка по районам"
+        val local = Pattern(title, nearbyStops(eligible, origin, 5))
+        val cityPatterns = if (scopePlaces != null) {
+            listOf(local)
         } else {
-            val eligible = scopePlaces.filter { it.point != origin && (preferences.weather != TourWeather.WET || it.covered) }
-            val nearby = nearbyStops(eligible, origin, 5)
-            listOf(Pattern(area, theme?.label ?: "Прогулка по районам", nearby.map(Place::id)))
+            catalog.tours.filter { it.areaId == area.id && (!wet || it.indoor) }
+                .map { Pattern(it.title, it.stopIds.mapNotNull(placesById::get)) } + local
         }
         val metersPerSecond = if (mode == TravelMode.WALKING) 1.25 else 6.4
         for (pattern in cityPatterns) {
-            val eligible = pattern.ids.mapNotNull(placesById::get).filter { place ->
+            val eligibleStops = pattern.stops.filter { place ->
                 place.point != origin && (preferences.weather != TourWeather.WET || place.covered)
             }
             // Keep the published order and consider approaching it from either direction.
-            for (mask in 1 until (1 shl eligible.size)) {
-                val subset = eligible.filterIndexed { index, _ -> mask and (1 shl index) != 0 }
+            for (mask in 1 until (1 shl eligibleStops.size)) {
+                val subset = eligibleStops.filterIndexed { index, _ -> mask and (1 shl index) != 0 }
                 for (stops in listOf(subset, subset.asReversed()).distinct()) {
                     val points = listOf(origin) + stops.map(Place::point)
                     val meters = points.zipWithNext(::distanceMeters).sum()

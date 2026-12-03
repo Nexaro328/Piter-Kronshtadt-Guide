@@ -26,7 +26,6 @@ import ru.piterkronstadt.guide.data.MapPoint
 import ru.piterkronstadt.guide.data.Place
 import ru.piterkronstadt.guide.data.TransitKind
 import ru.piterkronstadt.guide.data.TransitLeg
-import ru.piterkronstadt.guide.data.guidePlaces
 
 internal enum class MapStatus { Loading, Ready, Unavailable }
 
@@ -38,7 +37,7 @@ internal data class MapContent(
     val route: List<MapPoint>,
     val pointPrompt: String?,
     val districtBoundaries: List<Feature> = emptyList(),
-    val visiblePlaceIds: Set<String>? = null,
+    val places: List<Place>,
     val transitLegs: List<TransitLeg> = emptyList(),
     val transitTarget: MapPoint? = null,
 )
@@ -209,7 +208,7 @@ internal class GuideMapView(context: Context) : MapView(
     private fun renderContent() {
         val state = content ?: return
         val style = currentStyle ?: return
-        val visible = state.visiblePlaceIds?.let { ids -> guidePlaces.filter { it.id in ids } } ?: guidePlaces
+        val visible = state.places
         val selected = visible.firstOrNull { it.id == state.selectedPlaceId }
         val (stops, places) = visible.filterNot { it.id == selected?.id }.partition { it.id in state.stopIds }
         fun feature(place: Place) = Feature.fromGeometry(place.point.toGeoPoint()).apply {

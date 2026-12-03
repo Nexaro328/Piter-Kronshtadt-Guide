@@ -6,14 +6,26 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.os.Bundle
+import android.util.Log
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import kotlinx.coroutines.CancellationException
+import ru.piterkronstadt.guide.data.CatalogRepository
+import ru.piterkronstadt.guide.data.GuideCatalog
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -51,8 +63,27 @@ class MainActivity : ComponentActivity() {
             initialize()
         }
         setContent {
-            GuideScreen(
+            var catalog by remember { mutableStateOf<GuideCatalog?>(null) }
+            var catalogFailed by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                try {
+                    catalog = CatalogRepository(applicationContext).load()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.e("NevskyCatalog", "Cannot open the local catalog", error)
+                    catalogFailed = true
+                }
+            }
+            val ready = catalog
+            if (ready == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (catalogFailed) Text("Не удалось открыть каталог мест. Перезапустите приложение.")
+                    else CircularProgressIndicator()
+                }
+            } else GuideScreen(
                 mapView = mapView,
+                catalog = ready,
                 locationState = locationState,
                 onLocate = ::requestLocation,
                 onOpenAppSettings = {
