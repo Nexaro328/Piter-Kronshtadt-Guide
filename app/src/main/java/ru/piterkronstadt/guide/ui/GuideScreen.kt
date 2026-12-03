@@ -1004,7 +1004,7 @@ private fun RoutePanel(
 ) {
     var menu by remember { mutableStateOf(false) }
     var editingStops by remember(area) { mutableStateOf(false) }
-    var choosingTour by remember(area) { mutableStateOf(false) }
+    var choosingTour by rememberSaveable(area.id) { mutableStateOf(false) }
     val ready = route as? RouteState.Ready
     val selection = ready?.tours
     val transit = ready?.transit
@@ -1251,22 +1251,30 @@ private fun RoutePanel(
             else -> "Построить маршрут"
         }
         val canRoute = startLabel != null && !picking && !waitingForLocation && route !is RouteState.Loading
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (mode != TravelMode.TRANSIT) OutlinedButton(
+        if (mode != TravelMode.TRANSIT) {
+            OutlinedButton(
                 onClick = { choosingTour = true },
                 enabled = canRoute,
-                modifier = Modifier.heightIn(min = 49.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 49.dp),
                 shape = RoundedCornerShape(15.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
-            ) { Text("Подбор") }
-            Button(
-                onClick = onRoute,
-                enabled = hasStops && canRoute,
-                modifier = status.weight(1f).heightIn(min = 49.dp),
-                shape = RoundedCornerShape(15.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            ) { Text(label, fontWeight = FontWeight.SemiBold) }
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Параметры прогулки", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "${tourPreferences.weather.label} · Участники: ${tourPreferences.groupSize} · ${tourDuration(tourPreferences.availableMinutes)}",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
         }
+        Button(
+            onClick = onRoute,
+            enabled = hasStops && canRoute,
+            modifier = status.fillMaxWidth().heightIn(min = 49.dp),
+            shape = RoundedCornerShape(15.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        ) { Text(label, fontWeight = FontWeight.SemiBold) }
     }
 }
 

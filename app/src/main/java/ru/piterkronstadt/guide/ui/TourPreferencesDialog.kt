@@ -50,7 +50,7 @@ internal fun TourPreferencesDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Подбор прогулки") },
+        title = { Text("Параметры прогулки") },
         containerColor = MaterialTheme.colorScheme.surface,
         text = {
             Column(
@@ -101,7 +101,7 @@ internal fun TourPreferencesDialog(
                 }
                 Text("Включает дорогу, осмотр и паузы.", style = MaterialTheme.typography.bodySmall)
                 if (usesLocation) {
-                    Text("При расчёте координаты старта и остановок получит BRouter.",
+                    Text("При онлайн-расчёте BRouter получает координаты старта и остановок.",
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
