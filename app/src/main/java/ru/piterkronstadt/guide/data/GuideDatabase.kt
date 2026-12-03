@@ -1,5 +1,6 @@
 package ru.piterkronstadt.guide.data
 
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -48,6 +49,7 @@ internal data class PlaceRow(
     val name: String, val shortName: String, val address: String, val description: String,
     val latitude: Double, val longitude: Double, val visitMinutes: Int, val covered: Boolean, val garden: Boolean,
     val themes: String, val source: String, val officialSource: String?, val photoUrl: String?, val hours: String?, val price: String?, val sortOrder: Int,
+    val visitInfo: String?,
 )
 
 @Entity(
@@ -133,7 +135,8 @@ internal interface CatalogDao {
         RegionRow::class, DistrictRow::class, SettlementRow::class, CategoryRow::class, PlaceRow::class,
         TourRouteRow::class, TourStopRow::class, FavoriteRow::class, SavedRouteRow::class, CatalogRevisionRow::class,
     ],
-    version = 1,
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 internal abstract class GuideDatabase : RoomDatabase() {
     abstract fun catalog(): CatalogDao

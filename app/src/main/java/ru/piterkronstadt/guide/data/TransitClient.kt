@@ -68,7 +68,7 @@ internal object TransitClient {
                 val query = JSONObject().put("query", query(start, target, now))
                 connection.outputStream.use { it.write(query.toString().toByteArray(Charsets.UTF_8)) }
                 if (connection.responseCode !in 200..299) throw IOException("Unsuccessful schedule response")
-                connection.inputStream.bufferedReader().use { parse(JSONObject(it.readText()), now) }
+                connection.inputStream.bufferedReader().use { parse(JSONObject(it.readLimitedResponse()), now) }
             } catch (error: RouteException) {
                 throw error
             } catch (_: IOException) {

@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "regions": [
     {
       "id": "spb",
@@ -1086,7 +1086,22 @@
       "officialSource": "https://gatchinapalace.ru/visitors/schedule.php",
       "photoUrl": "https://commons.wikimedia.org/wiki/File:Gatchina_Palace%2C_Southern_facade.jpg",
       "hours": "Осенью и зимой 10:00–18:00, вход до 17:00. Понедельник — выходной. Есть санитарные дни.",
-      "price": "Взрослый билет на основную экспозицию — 700 ₽ по прейскуранту 2026 года."
+      "price": "Взрослый билет на основную экспозицию — 700 ₽ по прейскуранту 2026 года.",
+      "visitInfo": {
+        "admission": "PAID",
+        "days": [
+          1,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "fromDate": 20261203,
+        "throughDate": 20261230,
+        "opens": 600,
+        "lastEntry": 1020
+      }
     },
     {
       "id": "osm-w684464625",
@@ -1111,7 +1126,21 @@
       "officialSource": "https://gatchinapalace.ru/visitors/schedule.php",
       "photoUrl": "https://commons.wikimedia.org/wiki/File:PrioryPalace.jpg",
       "hours": "Осенью и зимой 10:00–18:00, вход до 17:30. Выходные — понедельник и вторник. Есть санитарные дни.",
-      "price": "Взрослый билет — 300 ₽ по прейскуранту 2026 года."
+      "price": "Взрослый билет — 300 ₽ по прейскуранту 2026 года.",
+      "visitInfo": {
+        "admission": "PAID",
+        "days": [
+          1,
+          4,
+          5,
+          6,
+          7
+        ],
+        "fromDate": 20261203,
+        "throughDate": 20261230,
+        "opens": 600,
+        "lastEntry": 1050
+      }
     },
     {
       "id": "osm-r1655532",
@@ -1135,7 +1164,22 @@
       "photoUrl": "https://commons.wikimedia.org/wiki/File:Beloe_lake.jpg",
       "hours": "Ежедневно 06:00–22:00 по графику музея.",
       "price": "Вход в зимний период свободный.",
-      "officialSource": "https://gatchinapalace.ru/visitors/schedule.php"
+      "officialSource": "https://gatchinapalace.ru/visitors/schedule.php",
+      "visitInfo": {
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "fromDate": 20261203,
+        "throughDate": 20261230,
+        "opens": 360,
+        "lastEntry": 1320
+      }
     },
     {
       "id": "osm-r1675790",
@@ -2235,7 +2279,10 @@
       "source": "https://www.openstreetmap.org/node/4227857933",
       "officialSource": "https://www.andersengrad.info/visitors/andersengrad/",
       "photoUrl": "https://commons.wikimedia.org/wiki/File:Andersengrad.JPG",
-      "price": "Вход на территорию свободный по данным парка."
+      "price": "Вход на территорию свободный по данным парка.",
+      "visitInfo": {
+        "admission": "FREE"
+      }
     },
     {
       "id": "osm-r453694",
@@ -2257,7 +2304,10 @@
       ],
       "source": "https://www.openstreetmap.org/relation/453694",
       "officialSource": "https://www.andersengrad.info/",
-      "price": "Вход на территорию свободный по данным парка."
+      "price": "Вход на территорию свободный по данным парка.",
+      "visitInfo": {
+        "admission": "FREE"
+      }
     },
     {
       "id": "osm-n1164890824",

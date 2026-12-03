@@ -26,16 +26,30 @@ class RouteException(message: String, val noRoute: Boolean = false) : IOExceptio
 
 object RouteClient {
     private val requestLock = Mutex()
-    private var lastRequest = 0L
+    private var lastRequest = -1_000L
+    private var retryAfter = 0L
+    private data class Key(val points: List<MapPoint>, val mode: TravelMode)
+    private data class Entry(val route: GuideRoute, val expiresAt: Long)
+    private val cache = object : android.util.LruCache<Key, Entry>(100_000) {
+        override fun sizeOf(key: Key, value: Entry) = 256 + value.route.line.size
+    }
 
     suspend fun load(points: List<MapPoint>, mode: TravelMode): GuideRoute =
         withContext(Dispatchers.IO) {
             requestLock.withLock {
-                val sinceLast = SystemClock.elapsedRealtime() - lastRequest
-                delay((1_000 - sinceLast).coerceAtLeast(0))
+                val key = Key(points.toList(), mode)
+                val now = SystemClock.elapsedRealtime()
+                cache.get(key)?.let { entry ->
+                    if (entry.expiresAt > now) return@withLock entry.route
+                    cache.remove(key)
+                }
+                if (now < retryAfter) throw RouteException("Сервис маршрутов занят. Попробуйте чуть позже.")
+                delay((1_000 - (now - lastRequest)).coerceAtLeast(0))
                 ensureActive()
                 lastRequest = SystemClock.elapsedRealtime()
-                request(points, mode)
+                request(key.points, mode).also {
+                    cache.put(key, Entry(it, SystemClock.elapsedRealtime() + 30 * 60_000L))
+                }
             }
         }
 
@@ -56,6 +70,8 @@ object RouteClient {
         try {
             val status = connection.responseCode
             if (status == 429 || status == 503) {
+                val seconds = connection.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(1, 3600) ?: 30L
+                retryAfter = SystemClock.elapsedRealtime() + seconds * 1000
                 throw RouteException("Сервис маршрутов занят. Попробуйте чуть позже.")
             }
             if (status !in 200..299) {
@@ -68,7 +84,7 @@ object RouteClient {
                 }
                 throw RouteException("Сервис не смог рассчитать маршрут. Попробуйте чуть позже.")
             }
-            return connection.inputStream.bufferedReader().use { parseRoute(JSONObject(it.readText())) }
+            return connection.inputStream.bufferedReader().use { parseRoute(JSONObject(it.readLimitedResponse())) }
         } catch (error: RouteException) {
             throw error
         } catch (_: SocketTimeoutException) {
@@ -101,5 +117,16 @@ object RouteClient {
             throw RouteException("Старт и остановки слишком близко. Попробуйте изменить маршрут.", noRoute = true)
         }
         return GuideRoute(points, meters, seconds)
+    }
+}
+
+internal fun java.io.Reader.readLimitedResponse(maxChars: Int = 6_000_000): String {
+    val buffer = CharArray(8192)
+    val result = StringBuilder()
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) return result.toString()
+        if (result.length + count > maxChars) throw RouteException("Ответ сервиса маршрутов слишком большой.")
+        result.append(buffer, 0, count)
     }
 }

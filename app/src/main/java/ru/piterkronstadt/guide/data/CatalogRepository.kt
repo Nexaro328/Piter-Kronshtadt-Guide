@@ -61,6 +61,7 @@ internal class CatalogRepository(context: Context) {
                 garden = row.getBoolean("garden"), themes = row.getJSONArray("themes").strings().joinToString(","),
                 source = row.getString("source"), officialSource = row.text("officialSource"), photoUrl = row.text("photoUrl"), hours = row.text("hours"),
                 price = row.text("price"), sortOrder = order,
+                visitInfo = row.optJSONObject("visitInfo")?.toString(),
             )
         })
         val routes = seed.rows("routes") { order, row ->
@@ -90,6 +91,7 @@ internal class CatalogRepository(context: Context) {
                 row.visitMinutes, row.covered, row.garden, row.themes.split(',').mapNotNull(themes::get).toSet(),
                 regions.getValue(area.regionId), districtNames[row.districtId], categories.getValue(row.categoryId),
                 row.source, row.officialSource, row.photoUrl, row.hours, row.price,
+                row.visitInfo?.let { parseVisitInfo(JSONObject(it)) },
             )
         }
         val stops = dao.stops().groupBy(TourStopRow::routeId)
@@ -98,6 +100,15 @@ internal class CatalogRepository(context: Context) {
         }
         check(areas.isNotEmpty() && places.isNotEmpty())
         return GuideCatalog(areas, places, tours)
+    }
+
+    private fun parseVisitInfo(json: JSONObject): VisitInfo {
+        val days = json.optJSONArray("days")
+        return VisitInfo(
+            Admission.entries.firstOrNull { it.name == json.optString("admission") },
+            (0 until (days?.length() ?: 0)).map { requireNotNull(days).getInt(it) }.toSet(),
+            json.optInt("fromDate"), json.optInt("throughDate"), json.optInt("opens"), json.optInt("lastEntry"),
+        )
     }
 
     private fun JSONObject.text(key: String) = if (isNull(key)) null else getString(key)

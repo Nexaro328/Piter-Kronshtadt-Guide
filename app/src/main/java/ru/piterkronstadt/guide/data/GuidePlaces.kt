@@ -33,6 +33,7 @@ internal data class Place(
     val photoUrl: String?,
     val hours: String?,
     val price: String?,
+    val visitInfo: VisitInfo?,
 )
 
 internal data class CatalogTour(

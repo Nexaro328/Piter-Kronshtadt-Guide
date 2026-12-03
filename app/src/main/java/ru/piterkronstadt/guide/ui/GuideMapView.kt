@@ -135,8 +135,9 @@ internal class GuideMapView(context: Context) : MapView(
 
     fun update(content: MapContent, camera: MapCamera) {
         if (this.content != content) {
+            val previous = this.content
             this.content = content
-            renderContent()
+            renderContent(previous)
         }
         if (this.camera != camera) {
             this.camera = camera
@@ -232,14 +233,19 @@ internal class GuideMapView(context: Context) : MapView(
         renderContent()
     }
 
-    private fun renderContent() {
+    private fun renderContent(previous: MapContent? = null) {
         val state = content ?: return
         val style = currentStyle ?: return
-        val visible = state.places
-        val selected = visible.firstOrNull { it.id == state.selectedPlaceId }
-        val (stops, places) = visible.filterNot { it.id == selected?.id }.partition { it.id in state.stopIds }
-        fun feature(place: Place) = Feature.fromGeometry(place.point.toGeoPoint()).apply {
-            addStringProperty("id", place.id)
+        if (previous?.places != state.places || previous.selectedPlaceId != state.selectedPlaceId || previous.stopIds != state.stopIds) {
+            val visible = state.places
+            val selected = visible.firstOrNull { it.id == state.selectedPlaceId }
+            val (stops, places) = visible.filterNot { it.id == selected?.id }.partition { it.id in state.stopIds }
+            fun feature(place: Place) = Feature.fromGeometry(place.point.toGeoPoint()).apply {
+                addStringProperty("id", place.id)
+            }
+            style.setFeatures(GUIDE_POINTS, places.map(::feature))
+            style.setFeatures(STOPS_SOURCE, stops.map(::feature))
+            style.setFeatures(SELECTED_SOURCE, listOfNotNull(selected?.let(::feature)))
         }
         val route = if (state.route.size >= 2 && state.transitLegs.isEmpty()) {
             listOf(Feature.fromGeometry(LineString.fromLngLats(state.route.map(MapPoint::toGeoPoint))))
@@ -247,7 +253,9 @@ internal class GuideMapView(context: Context) : MapView(
             emptyList()
         }
         style.setFeatures(ROUTE_SOURCE, route)
-        style.setFeatures(DISTRICTS_SOURCE, state.districtBoundaries)
+        if (previous?.districtBoundaries != state.districtBoundaries) {
+            style.setFeatures(DISTRICTS_SOURCE, state.districtBoundaries)
+        }
         val legsByKind = state.transitLegs.groupBy(TransitLeg::kind)
         for (kind in TransitKind.entries) {
             style.setFeatures(transitSource(kind), legsByKind[kind].orEmpty().map { leg ->
@@ -255,9 +263,6 @@ internal class GuideMapView(context: Context) : MapView(
             })
         }
         style.setFeatures(TRANSIT_TARGET, listOfNotNull(state.transitTarget?.let { Feature.fromGeometry(it.toGeoPoint()) }))
-        style.setFeatures(GUIDE_POINTS, places.map(::feature))
-        style.setFeatures(STOPS_SOURCE, stops.map(::feature))
-        style.setFeatures(SELECTED_SOURCE, listOfNotNull(selected?.let(::feature)))
         style.setFeatures(START_SOURCE, listOfNotNull(state.start?.let { Feature.fromGeometry(it.toGeoPoint()) }))
         style.setFeatures(DEVICE_SOURCE, listOfNotNull(state.device?.let { Feature.fromGeometry(it.toGeoPoint()) }))
     }

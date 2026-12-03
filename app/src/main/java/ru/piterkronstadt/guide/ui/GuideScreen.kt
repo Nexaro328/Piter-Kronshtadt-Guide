@@ -107,6 +107,8 @@ import ru.piterkronstadt.guide.data.GuideRoute
 import ru.piterkronstadt.guide.data.MapPoint
 import ru.piterkronstadt.guide.data.MeasuredTour
 import ru.piterkronstadt.guide.data.Place
+import ru.piterkronstadt.guide.data.PlaceFilters
+import ru.piterkronstadt.guide.data.PlaceIndex
 import ru.piterkronstadt.guide.data.RouteClient
 import ru.piterkronstadt.guide.data.RouteException
 import ru.piterkronstadt.guide.data.TourOption
@@ -225,6 +227,8 @@ internal fun GuideScreen(
     ) }
     var search by rememberSaveable { mutableStateOf("") }
     var planner by rememberSaveable { mutableStateOf(false) }
+    var placeFilters by rememberSaveable { mutableStateOf(PlaceFilters()) }
+    var showingPlaceFilters by remember { mutableStateOf(false) }
     var basemap by remember { mutableStateOf(settings.getString("basemap", "liberty") ?: "liberty") }
     val favorites by remember(repository) { repository.favorites }.collectAsState(emptyList())
     val savedRoutes by remember(repository) { repository.savedRoutes }.collectAsState(emptyList())
@@ -235,14 +239,6 @@ internal fun GuideScreen(
     val host = LocalActivity.current
     SideEffect {
         host?.let { WindowCompat.getInsetsController(it.window, view).isAppearanceLightStatusBars = !dark }
-    }
-    val searchResults = remember(search, guidePlaces) {
-        val terms = search.trim().lowercase().replace('ё', 'е').split(Regex("\\s+")).filter(String::isNotBlank)
-        guidePlaces.filter { place ->
-            val text = listOfNotNull(place.name, place.address, place.area.label, place.region, place.district, place.category)
-                .joinToString(" ").lowercase().replace('ё', 'е')
-            terms.all { it in text }
-        }
     }
     BackHandler(tab != GuideTab.MAP || search.isNotBlank() || planner) {
         if (tab != GuideTab.MAP) tab = GuideTab.MAP else if (search.isNotBlank()) search = "" else planner = false
@@ -279,6 +275,14 @@ internal fun GuideScreen(
     val placeVisible = place in areaPlaces
     val transitEnd = transitTarget ?: place.takeIf { placeVisible }?.point
     val device = locationState as? LocationState.Found
+    val placeIndex = remember(guidePlaces) { PlaceIndex(guidePlaces) }
+    val searchResults = remember(search, placeFilters, device?.point, placeIndex) {
+        placeIndex.find(search, placeFilters, device?.point)
+    }
+    val visibleOnMap = remember(activeFilter, area.regionId, areaPlaces, guidePlaces, searchResults, placeFilters) {
+        if (placeFilters.count > 0) searchResults.filter { activeFilter == null || it in areaPlaces }
+        else if (activeFilter != null) areaPlaces else guidePlaces.filter { it.area.regionId == area.regionId }
+    }
     val start = if (useDeviceStart) {
         device?.let { RouteStart("Моё местоположение", it.point) }
     } else {
@@ -451,6 +455,7 @@ internal fun GuideScreen(
 
 
     fun requestRoute(preferences: TourPreferences?) {
+        if (job?.isActive == true || waitingForLocation) return
         clearRoute()
         if (useDeviceStart) {
             pendingPreferences = preferences
@@ -519,7 +524,7 @@ internal fun GuideScreen(
                 pointPrompt = if (!picking) null else if (pickingTransitTarget)
                     "Нажмите на карту, чтобы выбрать пункт назначения" else "Нажмите на карту, чтобы выбрать старт",
                 districtBoundaries = if (districtBorders) districts.districts.map { it.boundary } else emptyList(),
-                places = if (activeFilter != null) areaPlaces else guidePlaces.filter { it.area.regionId == area.regionId },
+                places = visibleOnMap,
                 transitLegs = readyRoute?.transit?.legs.orEmpty(),
                 transitTarget = transitTarget.takeIf { mode == TravelMode.TRANSIT },
             ),
@@ -560,10 +565,11 @@ internal fun GuideScreen(
             onOpenLocationSettings = onOpenLocationSettings,
         )
     }
-    val panel: @Composable (Modifier) -> Unit = { modifier ->
+    val panel: @Composable (Modifier, Boolean) -> Unit = { modifier, wideLayout ->
         RoutePanel(
             modifier = modifier,
             planner = planner,
+            loadPhoto = sheet.bottomSheetState.currentValue == androidx.compose.material3.SheetValue.Expanded || wideLayout,
             onPlan = ::openPlanner,
             onPickArea = { showingAreas = true },
             favorite = place.id in favorites,
@@ -572,7 +578,7 @@ internal fun GuideScreen(
                 if (mode != TravelMode.TRANSIT) setStops(listOf(place.id))
                 openPlanner()
             },
-            place = place.takeIf { placeVisible },
+            place = place.takeIf { placeVisible && (placeFilters.count == 0 || it in visibleOnMap) },
             areaPlaces = areaPlaces,
             area = area,
             allPlaces = guidePlaces,
@@ -643,32 +649,45 @@ internal fun GuideScreen(
     }
 
     MaterialTheme(colorScheme = if (dark) DarkTheme else LightTheme) {
-    if (showingDistricts) {
-        DistrictDialog(
-            districts = districts.districts,
-            current = activeFilter ?: DistrictFilter(),
-            showBoundaries = districtBorders,
-            onDismiss = { showingDistricts = false },
-            onApply = { next, borders ->
-                showingDistricts = false
-                districtBorders = borders
-                if (activeFilter != next) {
-                    clearRoute()
-                    transitTarget = null
-                    filter = next
-                    val places = districts.places(next.ids, next.theme)
-                    val focus = start?.point ?: (if (next.ids.isEmpty()) cityCenter
-                        else places.firstOrNull()?.point ?: cityCenter)
-                    val itinerary = TourPlanner.nearbyStops(places, focus, 4)
-                    districtStops = itinerary.map(Place::id)
-                    itinerary.firstOrNull()?.let { selectedPlaceId = it.id }
-                    val bounds = districts.selected(next.ids).flatMap { it.bounds }
-                    camera = MapCamera.Fit(bounds, ++cameraRevision)
-                }
-            },
-        )
-    }
+        if (showingDistricts) {
+            DistrictDialog(
+                districts = districts.districts,
+                current = activeFilter ?: DistrictFilter(),
+                showBoundaries = districtBorders,
+                onDismiss = { showingDistricts = false },
+                onApply = { next, borders ->
+                    showingDistricts = false
+                    districtBorders = borders
+                    if (activeFilter != next) {
+                        clearRoute()
+                        transitTarget = null
+                        filter = next
+                        val places = districts.places(next.ids, next.theme)
+                        val focus = start?.point ?: (if (next.ids.isEmpty()) cityCenter
+                            else places.firstOrNull()?.point ?: cityCenter)
+                        val itinerary = TourPlanner.nearbyStops(places, focus, 4)
+                        districtStops = itinerary.map(Place::id)
+                        itinerary.firstOrNull()?.let { selectedPlaceId = it.id }
+                        val bounds = districts.selected(next.ids).flatMap { it.bounds }
+                        camera = MapCamera.Fit(bounds, ++cameraRevision)
+                    }
+                },
+            )
+        }
 
+        if (showingPlaceFilters) {
+            CatalogFilterDialog(guidePlaces, placeFilters, locationState, onLocate,
+                onDismiss = { showingPlaceFilters = false },
+                onApply = { next ->
+                    showingPlaceFilters = false
+                    placeFilters = next
+                    val matches = placeIndex.find(search, next, device?.point).filter { activeFilter == null || it in areaPlaces }
+                    if (tab == GuideTab.MAP && search.isBlank() && next.count > 0 && matches.isNotEmpty()) {
+                        openPlace(matches.first())
+                        if (matches.size > 1) camera = MapCamera.Fit(matches.map(Place::point), ++cameraRevision)
+                    }
+                })
+        }
         if (showingAreas) {
             AlertDialog(
                 onDismissRequest = { showingAreas = false },
@@ -691,7 +710,17 @@ internal fun GuideScreen(
                 ),
             ) {
                 if (tab == GuideTab.MAP || tab == GuideTab.PLACES) {
-                    CatalogSearch(search, { search = it }, Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        CatalogSearch(search, { search = it }, Modifier.weight(1f))
+                        TextButton(onClick = { showingPlaceFilters = true }) {
+                            Text(if (placeFilters.count == 0) "Фильтры" else "Фильтры · ${placeFilters.count}")
+                        }
+                    }
+                    if (placeFilters.count > 0) Text(
+                        "Найдено мест: ${searchResults.size}",
+                        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium,
+                    )
                 }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     val panelHeight = (maxHeight * 0.62f).coerceAtLeast(180.dp)
@@ -699,7 +728,7 @@ internal fun GuideScreen(
                         if (maxWidth > maxHeight * 1.25f) {
                             Row(Modifier.fillMaxSize()) {
                                 map(Modifier.weight(1.5f).fillMaxHeight())
-                                panel(Modifier.weight(1f).fillMaxHeight())
+                                panel(Modifier.weight(1f).fillMaxHeight(), true)
                             }
                         } else {
                             BottomSheetScaffold(
@@ -714,7 +743,7 @@ internal fun GuideScreen(
                                         if (collapsed) {
                                             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                                 verticalAlignment = Alignment.CenterVertically) {
-                                                Text(if (planner) "Маршрут" else place.name,
+                                                Text(if (planner) "Маршрут" else if (place in visibleOnMap) place.name else "Выберите место",
                                                     Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 TextButton(onClick = ::openPlanner) { Text("Маршрут") }
                                                 TextButton(onClick = { scope.launch { sheet.bottomSheetState.expand() } }) {
@@ -722,7 +751,7 @@ internal fun GuideScreen(
                                                 }
                                             }
                                         }
-                                        panel(Modifier.fillMaxWidth().heightIn(max = panelHeight))
+                                        panel(Modifier.fillMaxWidth().heightIn(max = panelHeight), false)
                                     }
                                 },
                             ) {
@@ -730,33 +759,7 @@ internal fun GuideScreen(
                             }
                         }
                         if (search.isNotBlank()) {
-                        if (showingDistricts) {
-        DistrictDialog(
-            districts = districts.districts,
-            current = activeFilter ?: DistrictFilter(),
-            showBoundaries = districtBorders,
-            onDismiss = { showingDistricts = false },
-            onApply = { next, borders ->
-                showingDistricts = false
-                districtBorders = borders
-                if (activeFilter != next) {
-                    clearRoute()
-                    transitTarget = null
-                    filter = next
-                    val places = districts.places(next.ids, next.theme)
-                    val focus = start?.point ?: (if (next.ids.isEmpty()) cityCenter
-                        else places.firstOrNull()?.point ?: cityCenter)
-                    val itinerary = TourPlanner.nearbyStops(places, focus, 4)
-                    districtStops = itinerary.map(Place::id)
-                    itinerary.firstOrNull()?.let { selectedPlaceId = it.id }
-                    val bounds = districts.selected(next.ids).flatMap { it.bounds }
-                    camera = MapCamera.Fit(bounds, ++cameraRevision)
-                }
-            },
-        )
-    }
-
-        Surface(Modifier.fillMaxSize(), color = uiPaper) {
+                            Surface(Modifier.fillMaxSize(), color = uiPaper) {
                                 PlacesPage(searchResults, "Места не найдены", ::openPlace)
                             }
                         }
@@ -846,7 +849,7 @@ private fun MapPanel(
             var regionMenu by remember { mutableStateOf(false) }
             val inRegion = area.regionId == LENINGRAD_REGION && !districtFilterActive
             var layerMenu by remember { mutableStateOf(false) }
-            Choice("Фильтры", selected = districtFilterActive, floating = true, onClick = onDistricts)
+            Choice("Районы", selected = districtFilterActive, floating = true, onClick = onDistricts)
             Box {
                 Choice("Слои", selected = false, floating = true, onClick = { layerMenu = true })
                 DropdownMenu(expanded = layerMenu, onDismissRequest = { layerMenu = false }) {
@@ -977,6 +980,7 @@ private fun Attribution(modifier: Modifier) {
 private fun RoutePanel(
     modifier: Modifier,
     planner: Boolean,
+    loadPhoto: Boolean,
     onPlan: () -> Unit,
     onPickArea: () -> Unit,
     favorite: Boolean,
@@ -1076,7 +1080,7 @@ private fun RoutePanel(
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                CatalogPhoto(place.photoUrl, place.name)
+                if (loadPhoto) CatalogPhoto(place.photoUrl, place.name)
                 Text(place.name, style = MaterialTheme.typography.headlineSmall,
                     fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
                 if (place.address != place.name) {
@@ -1240,6 +1244,9 @@ private fun RoutePanel(
                 }
             }
             else -> Unit
+        }
+        if (waitingForLocation || route is RouteState.Loading) {
+            androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         val label = if (waitingForLocation) "Определяем местоположение…" else when (route) {
             is RouteState.Loading -> if (route.choosingTour) "Сравниваем маршруты…" else "Строим маршрут…"
