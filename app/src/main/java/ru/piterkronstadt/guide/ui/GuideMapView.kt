@@ -240,7 +240,16 @@ internal class GuideMapView(context: Context) : MapView(
         style.addLayer(dotLayer(SELECTED_LAYER, SELECTED_SOURCE, Color.rgb(145, 94, 68), 15f))
         style.addLayer(markerCenter("guide-destination-center", SELECTED_SOURCE))
         style.addLayer(dotLayer("route-start", START_SOURCE, Color.rgb(181, 131, 67), 7f))
-        style.addLayer(dotLayer("device-position", DEVICE_SOURCE, Color.rgb(71, 107, 133), 7f))
+        style.addLayer(CircleLayer("device-position-halo", DEVICE_SOURCE).withProperties(
+            PropertyFactory.circleRadius(16f),
+            PropertyFactory.circleColor(Color.rgb(49, 201, 173)),
+            PropertyFactory.circleOpacity(0.26f),
+        ))
+        style.addLayer(dotLayer("device-position", DEVICE_SOURCE, Color.rgb(0, 125, 112), 9f))
+        style.addLayer(CircleLayer("device-position-center", DEVICE_SOURCE).withProperties(
+            PropertyFactory.circleRadius(3f),
+            PropertyFactory.circleColor(Color.WHITE),
+        ))
         currentStyle = style
         renderContent()
     }
