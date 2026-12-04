@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Невский курс — туристическая карта Петербурга, Кронштадта и Ленинградской области.">
+  <title>Невский курс</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/vendor/maplibre-gl.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="top">
+      <a class="brand" href="/" aria-label="Невский курс">
+        <img src="/icon.png" alt="" width="42" height="42">
+        <strong>Невский курс</strong>
+      </a>
+      <div class="search-bar">
+        <label class="search-field">
+          <span data-icon="search" aria-hidden="true"></span>
+          <input id="search" type="search" placeholder="Поиск мест" aria-label="Поиск мест">
+        </label>
+        <button id="filters" class="quiet">Фильтры</button>
+      </div>
+      <button id="settings" class="icon-button" title="Оформление" aria-label="Настройки оформления" data-icon="settings"></button>
+    </header>
+    <div id="active-filters" class="filter-strip" hidden></div>
+
+    <main id="workspace" class="workspace">
+      <section class="map-frame" aria-label="Карта достопримечательностей">
+        <div id="map"></div>
+        <div class="map-top">
+          <button id="layers" class="floating" data-icon="layers">Слои</button>
+          <div id="pick-notice" class="map-notice" hidden></div>
+        </div>
+        <div class="map-bottom">
+          <button id="locate" class="floating icon-button" data-icon="locate" aria-label="Моё местоположение" title="Моё местоположение"></button>
+        </div>
+        <div id="map-status" role="status" class="map-status" hidden></div>
+        <div class="attribution">
+          <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> ·
+          <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">© OpenMapTiles</a> ·
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
+        </div>
+      </section>
+      <aside class="card sheet" aria-label="Панель карты">
+        <button id="sheet-toggle" type="button" aria-controls="panel" aria-expanded="true" aria-label="Свернуть панель"><span></span></button>
+        <div id="panel" class="panel"><p>Загружаем каталог…</p></div>
+      </aside>
+    </main>
+    <main id="library" class="card library" hidden></main>
+
+    <nav class="tabs" aria-label="Разделы приложения">
+      <button data-tab="map" data-icon="pin">Карта</button>
+      <button data-tab="routes" data-icon="route">Маршруты</button>
+      <button data-tab="places" data-icon="places">Места</button>
+      <button data-tab="favorites" data-icon="heart">Избранное</button>
+    </nav>
+  </div>
+  <dialog id="dialog" class="card">
+    <div class="dialog-heading">
+      <h2 id="dialog-title"></h2>
+      <button id="dialog-close" class="icon-button" data-icon="close" type="button" aria-label="Закрыть"></button>
+    </div>
+    <div id="dialog-body"></div>
+  </dialog>
+  <div id="announce" class="sr-only" aria-live="polite"></div>
+</body>
+</html>
