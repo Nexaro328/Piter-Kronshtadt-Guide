@@ -88,7 +88,11 @@ export class GuideMap {
     circle('guide-picked','guide-selected',12,'#915e44');
     circle('guide-origin','guide-start',7,'#b58343');
     circle('guide-target','guide-destination',9,'#915e44');
-    circle('guide-position','guide-device',7,'#486c86');
+    map.addLayer({id:'guide-position-halo',type:'circle',source:'guide-device',
+      paint:{'circle-radius':16,'circle-color':'#31c9ad','circle-opacity':0.26}});
+    circle('guide-position','guide-device',9,'#007d70');
+    map.addLayer({id:'guide-position-center',type:'circle',source:'guide-device',
+      paint:{'circle-radius':3,'circle-color':'#fff'}});
     this.update(this.#state);
   }
 
