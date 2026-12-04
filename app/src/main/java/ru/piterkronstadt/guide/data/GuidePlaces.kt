@@ -1,6 +1,6 @@
 package ru.piterkronstadt.guide.data
 
-data class MapPoint(val latitude: Double, val longitude: Double)
+data class MapPoint(val latitude: Double, val longitude: Double) : java.io.Serializable
 
 internal const val PETERSBURG_REGION = "spb"
 internal const val LENINGRAD_REGION = "lo"

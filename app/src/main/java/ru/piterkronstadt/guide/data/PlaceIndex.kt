@@ -28,6 +28,9 @@ internal data class VisitInfo(
 
 internal data class PlaceFilters(
     val regionId: String? = null,
+    val areaId: String? = null,
+    val cityDistricts: Set<String> = emptySet(),
+    val theme: TourTheme? = null,
     val district: String? = null,
     val category: String? = null,
     val radiusKm: Int? = null,
@@ -36,7 +39,8 @@ internal data class PlaceFilters(
     val maxMinutes: Int? = null,
     val visitAt: Long? = null,
 ) : Serializable {
-    val count get() = listOf(regionId, district, category, radiusKm, shelter, admission, maxMinutes, visitAt).count { it != null }
+    val count get() = listOf(regionId, areaId, district, theme, category, radiusKm, shelter, admission, maxMinutes, visitAt)
+        .count { it != null } + cityDistricts.size
 }
 
 internal class PlaceIndex(places: List<Place>) {
@@ -51,6 +55,8 @@ internal class PlaceIndex(places: List<Place>) {
             place.takeIf {
                 terms.all(index::contains) &&
                     (filters.regionId == null || filters.regionId == place.area.regionId) &&
+                    (filters.areaId == null || filters.areaId == place.area.id) &&
+                    (filters.theme == null || filters.theme in place.themes) &&
                     (filters.district == null || filters.district == place.district) &&
                     (filters.category == null || filters.category == place.category) &&
                     (filters.shelter == null || place.covered == (filters.shelter == Shelter.INDOOR)) &&

@@ -9,6 +9,10 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -20,9 +24,8 @@ import ru.piterkronstadt.guide.data.Place
 internal enum class GuideTab(val label: String, val icon: ImageVector) {
     MAP("Карта", Icons.Default.LocationOn),
     ROUTES("Маршруты", Icons.AutoMirrored.Filled.List),
-    PLACES("Места", Icons.Default.Search),
+    PLACES("Места", Icons.Default.Info),
     FAVORITES("Избранное", Icons.Default.Favorite),
-    SETTINGS("Настройки", Icons.Default.Settings),
 }
 
 internal enum class GuideAppearance(val label: String) {
@@ -66,13 +69,20 @@ internal fun RoutesPage(
     tours: List<CatalogTour>,
     areaNames: Map<String, String>,
     saved: Set<String>,
-    onPlan: () -> Unit,
     onOpen: (CatalogTour) -> Unit,
     onSave: (CatalogTour) -> Unit,
+    onPlan: (() -> Unit)? = null,
+    onTrip: (() -> Unit)? = null,
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        item { Button(onClick = onPlan, modifier = Modifier.fillMaxWidth()) { Text("Спланировать прогулку") } }
+        if (onPlan != null) {
+            item { Button(onClick = onPlan, modifier = Modifier.fillMaxWidth()) { Text("Спланировать прогулку") } }
+        }
+        if (onTrip != null) {
+            item { OutlinedButton(onClick = onTrip, modifier = Modifier.fillMaxWidth()) { Text("Маршрут между точками") } }
+        }
+        if (tours.isEmpty()) item { Text("Сохраните маршрут во вкладке «Маршруты».") }
         items(tours.sortedByDescending { it.id in saved }, key = CatalogTour::id) { tour ->
             Card(onClick = { onOpen(tour) }, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start = 14.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -93,9 +103,30 @@ internal fun RoutesPage(
 }
 
 @Composable
+internal fun FavoritesPage(
+    places: List<Place>,
+    tours: List<CatalogTour>,
+    areaNames: Map<String, String>,
+    saved: Set<String>,
+    onPlace: (Place) -> Unit,
+    onTour: (CatalogTour) -> Unit,
+    onSave: (CatalogTour) -> Unit,
+) {
+    var showRoutes by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !showRoutes, onClick = { showRoutes = false }, label = { Text("Места") })
+            FilterChip(selected = showRoutes, onClick = { showRoutes = true }, label = { Text("Маршруты") })
+        }
+        if (showRoutes) RoutesPage(tours, areaNames, saved, onTour, onSave)
+        else PlacesPage(places, "Добавьте место в избранное из его карточки.", onPlace)
+    }
+}
+
+@Composable
 internal fun GuideSettings(appearance: GuideAppearance, onAppearance: (GuideAppearance) -> Unit) {
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Оформление", style = MaterialTheme.typography.headlineSmall)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         GuideAppearance.entries.forEach { option ->
             Surface(onClick = { onAppearance(option) }, modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -113,9 +144,9 @@ internal fun GuideNavigation(tab: GuideTab, onTab: (GuideTab) -> Unit) {
     NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
         GuideTab.entries.forEach { item ->
             NavigationBarItem(selected = tab == item, onClick = { onTab(item) },
-                icon = { Icon(item.icon, contentDescription = if (item == tab) null else item.label) },
+                icon = { Icon(item.icon, contentDescription = null) },
                 label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                alwaysShowLabel = false)
+                alwaysShowLabel = true)
         }
     }
 }

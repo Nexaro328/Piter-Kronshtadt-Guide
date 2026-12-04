@@ -1,7 +1,10 @@
 package ru.piterkronstadt.guide.ui
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.RectF
 import androidx.core.view.doOnLayout
 import kotlin.math.roundToInt
@@ -33,8 +36,8 @@ import ru.piterkronstadt.guide.data.TransitLeg
 internal enum class MapStatus { Loading, Ready, Unavailable }
 
 internal data class MapContent(
-    val selectedPlaceId: String,
-    val stopIds: Set<String>,
+    val selectedPlaceId: String?,
+    val stops: List<Place>,
     val start: MapPoint?,
     val device: MapPoint?,
     val route: List<MapPoint>,
@@ -42,7 +45,7 @@ internal data class MapContent(
     val districtBoundaries: List<Feature> = emptyList(),
     val places: List<Place>,
     val transitLegs: List<TransitLeg> = emptyList(),
-    val transitTarget: MapPoint? = null,
+    val destination: MapPoint? = null,
 )
 
 internal sealed interface MapCamera {
@@ -73,8 +76,14 @@ internal class GuideMapView(context: Context) : MapView(
     private var content: MapContent? = null
     private var camera: MapCamera? = null
     private var cameraApplied = false
+    private var bottomOcclusion = 0
     private var styleAttempt = 0
     private var styleName = "positron"
+    private val stopLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+    }
 
     fun initialize() {
         addOnDidFailLoadingMapListener {
@@ -86,6 +95,8 @@ internal class GuideMapView(context: Context) : MapView(
             active.uiSettings.isRotateGesturesEnabled = false
             active.uiSettings.isTiltGesturesEnabled = false
             active.setMaxZoomPreference(19.0)
+            active.addOnCameraMoveListener { postInvalidateOnAnimation() }
+            active.addOnCameraIdleListener { postInvalidateOnAnimation() }
             active.addOnMapClickListener { position -> onTap(active, position) }
             active.addOnMapLongClickListener { position ->
                 onStartSelected(MapPoint(position.latitude, position.longitude))
@@ -112,6 +123,7 @@ internal class GuideMapView(context: Context) : MapView(
         val active = map ?: return
         val attempt = ++styleAttempt
         currentStyle = null
+        postInvalidateOnAnimation()
         reportStatus(MapStatus.Loading)
         active.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/$styleName")) { style ->
             if (attempt == styleAttempt) {
@@ -128,21 +140,21 @@ internal class GuideMapView(context: Context) : MapView(
         if (status != MapStatus.Loading) return
         val attempt = ++styleAttempt
         reportStatus(MapStatus.Unavailable)
-        active.setStyle(Style.Builder().fromJson(FALLBACK_STYLE)) { style ->
+        active.setStyle(Style.Builder().fromJson(fallbackStyle())) { style ->
             if (attempt == styleAttempt) installLayers(style)
         }
     }
 
-    fun update(content: MapContent, camera: MapCamera) {
+    fun update(content: MapContent, camera: MapCamera, bottomOcclusion: Int) {
         if (this.content != content) {
             val previous = this.content
             this.content = content
             renderContent(previous)
         }
-        if (this.camera != camera) {
-            this.camera = camera
-            applyCamera()
-        }
+        val shouldMove = this.camera != camera || (this.bottomOcclusion != bottomOcclusion && camera is MapCamera.Fit)
+        this.camera = camera
+        this.bottomOcclusion = bottomOcclusion
+        if (shouldMove) applyCamera()
     }
 
     private fun applyCamera() {
@@ -157,8 +169,10 @@ internal class GuideMapView(context: Context) : MapView(
                 }
                 is MapCamera.Fit -> {
                     val bounds = LatLngBounds.Builder().includes(target.points.map(MapPoint::toLatLng)).build()
-                    val padding = (minOf(width, height) * 0.23f).roundToInt()
-                    active.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, padding), 550)
+                    val obscured = bottomOcclusion.coerceAtMost(height * 3 / 4)
+                    val padding = (minOf(width, height - obscured) * 0.19f).roundToInt()
+                    val update = CameraUpdateFactory.newLatLngBounds(bounds, padding, padding, padding, padding + obscured)
+                    active.animateCamera(update, 550)
                     cameraApplied = true
                 }
                 null -> Unit
@@ -193,7 +207,7 @@ internal class GuideMapView(context: Context) : MapView(
         style.addSource(GeoJsonSource(GUIDE_POINTS, GeoJsonOptions().withCluster(true).withClusterRadius(48)
             .withClusterMaxZoom(13)))
         style.addSource(GeoJsonSource(DISTRICTS_SOURCE))
-        style.addSource(GeoJsonSource(TRANSIT_TARGET))
+        style.addSource(GeoJsonSource(DESTINATION_SOURCE))
         TransitKind.entries.forEach { style.addSource(GeoJsonSource(transitSource(it))) }
         style.addSource(GeoJsonSource(SELECTED_SOURCE))
         style.addSource(GeoJsonSource(STOPS_SOURCE))
@@ -211,7 +225,7 @@ internal class GuideMapView(context: Context) : MapView(
             val source = transitSource(it)
             style.addLayer(routeLayer("$source-line", it.color, if (it == TransitKind.WALK) 4f else 6f, source))
         }
-        style.addLayer(dotLayer("transit-target-pin", TRANSIT_TARGET, Color.rgb(145, 94, 68), 8f))
+        style.addLayer(dotLayer("transit-target-pin", DESTINATION_SOURCE, Color.rgb(145, 94, 68), 8f))
         val clustered = Expression.has("point_count")
         val single = Expression.not(clustered)
         style.addLayer(dotLayer(CLUSTERS_LAYER, GUIDE_POINTS, Color.rgb(69, 94, 116), 18f).withFilter(clustered))
@@ -221,10 +235,8 @@ internal class GuideMapView(context: Context) : MapView(
             PropertyFactory.textColor(Color.WHITE),
             PropertyFactory.textAllowOverlap(true),
         ))
-        style.addLayer(dotLayer(PLACES_LAYER, GUIDE_POINTS, Color.rgb(105, 120, 137), 9f).withFilter(single))
-        style.addLayer(markerCenter("guide-place-centers", GUIDE_POINTS).withFilter(single))
-        style.addLayer(dotLayer(STOPS_LAYER, STOPS_SOURCE, Color.rgb(39, 76, 117), 12f))
-        style.addLayer(markerCenter("guide-stop-centers", STOPS_SOURCE))
+        style.addLayer(dotLayer(PLACES_LAYER, GUIDE_POINTS, Color.rgb(80, 100, 122), 5f).withFilter(single))
+        style.addLayer(dotLayer(STOPS_LAYER, STOPS_SOURCE, Color.rgb(39, 76, 117), 13f))
         style.addLayer(dotLayer(SELECTED_LAYER, SELECTED_SOURCE, Color.rgb(145, 94, 68), 15f))
         style.addLayer(markerCenter("guide-destination-center", SELECTED_SOURCE))
         style.addLayer(dotLayer("route-start", START_SOURCE, Color.rgb(181, 131, 67), 7f))
@@ -236,15 +248,15 @@ internal class GuideMapView(context: Context) : MapView(
     private fun renderContent(previous: MapContent? = null) {
         val state = content ?: return
         val style = currentStyle ?: return
-        if (previous?.places != state.places || previous.selectedPlaceId != state.selectedPlaceId || previous.stopIds != state.stopIds) {
-            val visible = state.places
-            val selected = visible.firstOrNull { it.id == state.selectedPlaceId }
-            val (stops, places) = visible.filterNot { it.id == selected?.id }.partition { it.id in state.stopIds }
+        if (previous?.places != state.places || previous.selectedPlaceId != state.selectedPlaceId || previous.stops != state.stops) {
+            val selected = state.places.firstOrNull { it.id == state.selectedPlaceId }
+            val stopIds = state.stops.map(Place::id).toSet()
+            val ordinary = state.places.filterNot { it.id == selected?.id || it.id in stopIds }
             fun feature(place: Place) = Feature.fromGeometry(place.point.toGeoPoint()).apply {
                 addStringProperty("id", place.id)
             }
-            style.setFeatures(GUIDE_POINTS, places.map(::feature))
-            style.setFeatures(STOPS_SOURCE, stops.map(::feature))
+            style.setFeatures(GUIDE_POINTS, ordinary.map(::feature))
+            style.setFeatures(STOPS_SOURCE, state.stops.map(::feature))
             style.setFeatures(SELECTED_SOURCE, listOfNotNull(selected?.let(::feature)))
         }
         val route = if (state.route.size >= 2 && state.transitLegs.isEmpty()) {
@@ -262,9 +274,30 @@ internal class GuideMapView(context: Context) : MapView(
                 Feature.fromGeometry(LineString.fromLngLats(leg.line.map(MapPoint::toGeoPoint)))
             })
         }
-        style.setFeatures(TRANSIT_TARGET, listOfNotNull(state.transitTarget?.let { Feature.fromGeometry(it.toGeoPoint()) }))
+        style.setFeatures(DESTINATION_SOURCE, listOfNotNull(state.destination?.let { Feature.fromGeometry(it.toGeoPoint()) }))
         style.setFeatures(START_SOURCE, listOfNotNull(state.start?.let { Feature.fromGeometry(it.toGeoPoint()) }))
         style.setFeatures(DEVICE_SOURCE, listOfNotNull(state.device?.let { Feature.fromGeometry(it.toGeoPoint()) }))
+        postInvalidateOnAnimation()
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (currentStyle == null) return
+        val projection = map?.projection ?: return
+        val stops = content?.stops.orEmpty()
+        if (stops.isEmpty()) return
+        val density = resources.displayMetrics.density
+        stops.forEachIndexed { index, stop ->
+            val pixel = projection.toScreenLocation(stop.point.toLatLng())
+            stopLabelPaint.textSize = (if (index < 9) 15 else 12) * density
+            val offset = (stopLabelPaint.ascent() + stopLabelPaint.descent()) / 2
+            canvas.drawText((index + 1).toString(), pixel.x, pixel.y - offset, stopLabelPaint)
+        }
+    }
+
+    private fun fallbackStyle(): String {
+        val background = if (styleName == "dark") "#232c35" else "#e4eaf1"
+        return """{"version":8,"sources":{},"layers":[{"id":"background","type":"background","paint":{"background-color":"$background"}}]}"""
     }
 
     private fun Style.setFeatures(id: String, features: List<Feature>) {
@@ -301,7 +334,7 @@ internal class GuideMapView(context: Context) : MapView(
     private companion object {
         const val GUIDE_POINTS = "guide-points"
         const val DISTRICTS_SOURCE = "spb-districts"
-        const val TRANSIT_TARGET = "transit-target"
+        const val DESTINATION_SOURCE = "transit-target"
         const val SELECTED_SOURCE = "guide-destination"
         const val ROUTE_SOURCE = "guide-route"
         const val START_SOURCE = "guide-start"
@@ -311,8 +344,6 @@ internal class GuideMapView(context: Context) : MapView(
         const val CLUSTERS_LAYER = "guide-clusters"
         const val PLACES_LAYER = "guide-place-pins"
         const val SELECTED_LAYER = "guide-destination-pin"
-        const val FALLBACK_STYLE =
-            """{"version":8,"sources":{},"layers":[{"id":"background","type":"background","paint":{"background-color":"#e4eaf1"}}]}"""
     }
 }
 
